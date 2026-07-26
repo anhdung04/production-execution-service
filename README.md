@@ -114,7 +114,13 @@ yarn install
 
 # Chạy dev
 yarn dev
+
+# Seed demo master data (items + RCP-BREAD v1)
+# Requires DB up and .env configured (same as yarn dev)
+yarn seed:demo
 ```
+
+Seed upserts sample items `RM-FLOUR`, `RM-WATER`, `RM-YEAST`, `RM-SALT`, `FG-BREAD` via `ErpItemService`, then creates recipe `RCP-BREAD` version `1` via `ErpRecipeService` only if it does not already exist.
 
 **File `.env` cần thiết** (xem `.env.example` để biết đầy đủ):
 
