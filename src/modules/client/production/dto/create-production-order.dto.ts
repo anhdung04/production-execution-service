@@ -39,6 +39,14 @@ export class CreateProductionOrderDto {
   @MaxLength(32)
   uom: string;
 
+  @ApiProperty({
+    example: 40,
+    description: 'Max qty per batch in order UoM; last batch may be smaller',
+  })
+  @IsNumber()
+  @Min(0.000001)
+  batchSize: number;
+
   @ApiProperty({ example: 'LINE-01' })
   @IsString()
   @IsNotEmpty()
@@ -91,6 +99,26 @@ export class OrderMaterialResponseDto {
   lineNo: number;
 }
 
+export class BatchResponseDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  batchNumber: string;
+
+  @ApiProperty({ enum: NSProduction.EBatchStatus })
+  status: NSProduction.EBatchStatus;
+
+  @ApiProperty()
+  planQty: number;
+
+  @ApiProperty()
+  actualQty: number;
+
+  @ApiProperty()
+  uom: string;
+}
+
 export class CreateProductionOrderResponseDto {
   @ApiProperty()
   id: string;
@@ -134,6 +162,6 @@ export class CreateProductionOrderResponseDto {
   @ApiProperty({ type: [OrderMaterialResponseDto], default: [] })
   materials: OrderMaterialResponseDto[];
 
-  @ApiProperty({ type: 'array', default: [] })
-  batches: [];
+  @ApiProperty({ type: [BatchResponseDto], default: [] })
+  batches: BatchResponseDto[];
 }

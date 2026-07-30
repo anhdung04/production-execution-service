@@ -4,13 +4,16 @@ import { nanoid } from 'nanoid';
 import { BusinessException } from '~/@systems/exceptions';
 import { NSProduction } from '~/common/enums';
 import {
+  BatchRepo,
   ItemRepo,
   OrderMaterialRepo,
   ProductionOrderRepo,
   RecipeRepo,
 } from '~/domains/primary';
+import { generateBatches } from './domain/batch-generation';
 import { computeExplosion } from './domain/recipe-explosion';
 import {
+  BatchResponseDto,
   CreateProductionOrderDto,
   CreateProductionOrderResponseDto,
   OrderMaterialResponseDto,
@@ -23,6 +26,8 @@ export class ProductionOrderService {
     private readonly productionOrderRepo: ProductionOrderRepo,
     @InjectRepo(OrderMaterialRepo)
     private readonly orderMaterialRepo: OrderMaterialRepo,
+    @InjectRepo(BatchRepo)
+    private readonly batchRepo: BatchRepo,
     @InjectRepo(ItemRepo) private readonly itemRepo: ItemRepo,
     @InjectRepo(RecipeRepo) private readonly recipeRepo: RecipeRepo,
   ) {}
@@ -107,6 +112,22 @@ export class ProductionOrderService {
       })),
     );
 
+    const plannedBatches = generateBatches({
+      plannedQty: dto.plannedQty,
+      batchSize: dto.batchSize,
+    });
+
+    const savedBatches = await this.batchRepo.saves(
+      plannedBatches.map((b) => ({
+        productionOrderId: order.id!,
+        batchNumber: b.batchNumber,
+        status: NSProduction.EBatchStatus.PLANNED,
+        planQty: b.planQty,
+        actualQty: 0,
+        uom: dto.uom,
+      })),
+    );
+
     const materials: OrderMaterialResponseDto[] = savedMaterials.map(
       (m) => ({
         id: m.id!,
@@ -120,6 +141,15 @@ export class ProductionOrderService {
         lineNo: m.lineNo,
       }),
     );
+
+    const batches: BatchResponseDto[] = savedBatches.map((b) => ({
+      id: b.id!,
+      batchNumber: b.batchNumber,
+      status: b.status,
+      planQty: Number(b.planQty),
+      actualQty: Number(b.actualQty),
+      uom: b.uom,
+    }));
 
     return {
       id: order.id!,
@@ -136,7 +166,7 @@ export class ProductionOrderService {
       plannedStartAt: order.plannedStartAt ?? null,
       plannedEndAt: order.plannedEndAt ?? null,
       materials,
-      batches: [],
+      batches,
     };
   }
 
