@@ -5,12 +5,15 @@ import { BusinessException } from '~/@systems/exceptions';
 import { NSProduction } from '~/common/enums';
 import {
   ItemRepo,
+  OrderMaterialRepo,
   ProductionOrderRepo,
   RecipeRepo,
 } from '~/domains/primary';
+import { computeExplosion } from './domain/recipe-explosion';
 import {
   CreateProductionOrderDto,
   CreateProductionOrderResponseDto,
+  OrderMaterialResponseDto,
 } from './dto/create-production-order.dto';
 
 @Injectable()
@@ -18,6 +21,8 @@ export class ProductionOrderService {
   constructor(
     @InjectRepo(ProductionOrderRepo)
     private readonly productionOrderRepo: ProductionOrderRepo,
+    @InjectRepo(OrderMaterialRepo)
+    private readonly orderMaterialRepo: OrderMaterialRepo,
     @InjectRepo(ItemRepo) private readonly itemRepo: ItemRepo,
     @InjectRepo(RecipeRepo) private readonly recipeRepo: RecipeRepo,
   ) {}
@@ -32,6 +37,7 @@ export class ProductionOrderService {
 
     const item = await this.itemRepo.findOne({
       where: { code: dto.itemCode },
+      relations: ['uomConversions'],
     });
     if (!item) {
       throw new BusinessException(`Item "${dto.itemCode}" not found`);
@@ -39,7 +45,8 @@ export class ProductionOrderService {
 
     const recipe = await this.recipeRepo.findOne({
       where: { code: dto.recipeCode, version: dto.recipeVersion },
-      relations: ['outputItem'],
+      relations: ['outputItem', 'lines', 'lines.componentItem'],
+      order: { lines: { lineNo: 'ASC' } },
     });
     if (!recipe) {
       throw new BusinessException(
@@ -79,6 +86,41 @@ export class ProductionOrderService {
       scadaDispatchStatus: NSProduction.EDispatchStatus.PENDING,
     });
 
+    const explosion = computeExplosion({
+      plannedQty: dto.plannedQty,
+      orderUom: dto.uom,
+      outputItem: item,
+      recipe,
+    });
+
+    const savedMaterials = await this.orderMaterialRepo.saves(
+      explosion.materials.map((line) => ({
+        productionOrderId: order.id!,
+        itemId: line.itemId,
+        itemCode: line.itemCode,
+        itemName: line.itemName,
+        lineType: line.lineType,
+        planQty: line.planQty,
+        actualQty: 0,
+        uom: line.uom,
+        lineNo: line.lineNo,
+      })),
+    );
+
+    const materials: OrderMaterialResponseDto[] = savedMaterials.map(
+      (m) => ({
+        id: m.id!,
+        itemId: m.itemId,
+        itemCode: m.itemCode,
+        itemName: m.itemName,
+        lineType: m.lineType,
+        planQty: Number(m.planQty),
+        actualQty: Number(m.actualQty),
+        uom: m.uom,
+        lineNo: m.lineNo,
+      }),
+    );
+
     return {
       id: order.id!,
       orderNo: order.orderNo,
@@ -93,7 +135,7 @@ export class ProductionOrderService {
       finishedLotNumber: order.finishedLotNumber,
       plannedStartAt: order.plannedStartAt ?? null,
       plannedEndAt: order.plannedEndAt ?? null,
-      materials: [],
+      materials,
       batches: [],
     };
   }

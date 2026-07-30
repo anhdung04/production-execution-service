@@ -8,6 +8,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import { NSProduction } from '~/common/enums';
 
 export class CreateProductionOrderDto {
   @ApiProperty({ example: 'FG-BREAD' })
@@ -61,6 +62,35 @@ export class CreateProductionOrderDto {
   finishedLotNumber?: string;
 }
 
+export class OrderMaterialResponseDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty()
+  itemId: string;
+
+  @ApiProperty()
+  itemCode: string;
+
+  @ApiProperty()
+  itemName: string;
+
+  @ApiProperty({ enum: NSProduction.ELineType })
+  lineType: NSProduction.ELineType;
+
+  @ApiProperty()
+  planQty: number;
+
+  @ApiProperty()
+  actualQty: number;
+
+  @ApiProperty()
+  uom: string;
+
+  @ApiProperty()
+  lineNo: number;
+}
+
 export class CreateProductionOrderResponseDto {
   @ApiProperty()
   id: string;
@@ -101,8 +131,8 @@ export class CreateProductionOrderResponseDto {
   @ApiPropertyOptional()
   plannedEndAt?: Date | null;
 
-  @ApiProperty({ type: 'array', default: [] })
-  materials: [];
+  @ApiProperty({ type: [OrderMaterialResponseDto], default: [] })
+  materials: OrderMaterialResponseDto[];
 
   @ApiProperty({ type: 'array', default: [] })
   batches: [];
