@@ -1,23 +1,29 @@
-import { Injectable } from '@nestjs/common';
-import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
-import { nanoid } from 'nanoid';
-import { BusinessException } from '~/@systems/exceptions';
-import { NSProduction } from '~/common/enums';
+import { Injectable } from "@nestjs/common";
+import { DefTransaction, InjectRepo } from "ape-nestjs-typeorm3-kit";
+import { nanoid } from "nanoid";
+import { BusinessException } from "~/@systems/exceptions";
+import { NSOutbox, NSProduction } from "~/common/enums";
 import {
   BatchRepo,
   ItemRepo,
   OrderMaterialRepo,
+  OutboxMessageRepo,
   ProductionOrderRepo,
   RecipeRepo,
-} from '~/domains/primary';
-import { generateBatches } from './domain/batch-generation';
-import { computeExplosion } from './domain/recipe-explosion';
+} from "~/domains/primary";
+import { generateBatches } from "./domain/batch-generation";
+import { computeExplosion } from "./domain/recipe-explosion";
+import {
+  assertCanRelease,
+  buildProductionOrderReleasedPayload,
+} from "./domain/release-order";
 import {
   BatchResponseDto,
   CreateProductionOrderDto,
   CreateProductionOrderResponseDto,
   OrderMaterialResponseDto,
-} from './dto/create-production-order.dto';
+} from "./dto/create-production-order.dto";
+import { ReleaseProductionOrderResponseDto } from "./dto/release-production-order.dto";
 
 @Injectable()
 export class ProductionOrderService {
@@ -28,6 +34,8 @@ export class ProductionOrderService {
     private readonly orderMaterialRepo: OrderMaterialRepo,
     @InjectRepo(BatchRepo)
     private readonly batchRepo: BatchRepo,
+    @InjectRepo(OutboxMessageRepo)
+    private readonly outboxMessageRepo: OutboxMessageRepo,
     @InjectRepo(ItemRepo) private readonly itemRepo: ItemRepo,
     @InjectRepo(RecipeRepo) private readonly recipeRepo: RecipeRepo,
   ) {}
@@ -37,12 +45,12 @@ export class ProductionOrderService {
     dto: CreateProductionOrderDto,
   ): Promise<CreateProductionOrderResponseDto> {
     if (dto.plannedQty <= 0) {
-      throw new BusinessException('plannedQty must be > 0');
+      throw new BusinessException("plannedQty must be > 0");
     }
 
     const item = await this.itemRepo.findOne({
       where: { code: dto.itemCode },
-      relations: ['uomConversions'],
+      relations: ["uomConversions"],
     });
     if (!item) {
       throw new BusinessException(`Item "${dto.itemCode}" not found`);
@@ -50,8 +58,8 @@ export class ProductionOrderService {
 
     const recipe = await this.recipeRepo.findOne({
       where: { code: dto.recipeCode, version: dto.recipeVersion },
-      relations: ['outputItem', 'lines', 'lines.componentItem'],
-      order: { lines: { lineNo: 'ASC' } },
+      relations: ["outputItem", "lines", "lines.componentItem"],
+      order: { lines: { lineNo: "ASC" } },
     });
     if (!recipe) {
       throw new BusinessException(
@@ -83,9 +91,7 @@ export class ProductionOrderService {
       uom: dto.uom,
       finishedLotNumber,
       lineCode: dto.lineCode,
-      plannedStartAt: dto.plannedStartAt
-        ? new Date(dto.plannedStartAt)
-        : null,
+      plannedStartAt: dto.plannedStartAt ? new Date(dto.plannedStartAt) : null,
       plannedEndAt: dto.plannedEndAt ? new Date(dto.plannedEndAt) : null,
       isFrozen: false,
       scadaDispatchStatus: NSProduction.EDispatchStatus.PENDING,
@@ -128,19 +134,17 @@ export class ProductionOrderService {
       })),
     );
 
-    const materials: OrderMaterialResponseDto[] = savedMaterials.map(
-      (m) => ({
-        id: m.id!,
-        itemId: m.itemId,
-        itemCode: m.itemCode,
-        itemName: m.itemName,
-        lineType: m.lineType,
-        planQty: Number(m.planQty),
-        actualQty: Number(m.actualQty),
-        uom: m.uom,
-        lineNo: m.lineNo,
-      }),
-    );
+    const materials: OrderMaterialResponseDto[] = savedMaterials.map((m) => ({
+      id: m.id!,
+      itemId: m.itemId,
+      itemCode: m.itemCode,
+      itemName: m.itemName,
+      lineType: m.lineType,
+      planQty: Number(m.planQty),
+      actualQty: Number(m.actualQty),
+      uom: m.uom,
+      lineNo: m.lineNo,
+    }));
 
     const batches: BatchResponseDto[] = savedBatches.map((b) => ({
       id: b.id!,
@@ -170,13 +174,76 @@ export class ProductionOrderService {
     };
   }
 
+  @DefTransaction()
+  async release(id: string): Promise<ReleaseProductionOrderResponseDto> {
+    const order = await this.productionOrderRepo.findOne({
+      where: { id },
+      relations: ["batches"],
+    });
+    if (!order) {
+      throw new BusinessException(`Production order "${id}" not found`);
+    }
+
+    assertCanRelease(order.status);
+
+    const releasedAt = new Date();
+    const batches = [...(order.batches ?? [])].sort((a, b) =>
+      a.batchNumber.localeCompare(b.batchNumber),
+    );
+    const batchNumbers = batches.map((b) => b.batchNumber);
+
+    const payload = buildProductionOrderReleasedPayload({
+      orderId: order.id!,
+      orderNo: order.orderNo,
+      itemId: order.itemId,
+      recipeCode: order.recipeCode,
+      recipeVersion: order.recipeVersion,
+      plannedQty: Number(order.plannedQty),
+      uom: order.uom,
+      lineCode: order.lineCode,
+      finishedLotNumber: order.finishedLotNumber,
+      batchNumbers,
+      releasedAt,
+    });
+
+    order.status = NSProduction.EOrderStatus.RELEASED;
+    order.isFrozen = true;
+    order.releasedAt = releasedAt; //
+
+    const savedOrder = await this.productionOrderRepo.save(order);
+
+    const outbox = await this.outboxMessageRepo.save({
+      eventType: NSOutbox.EEventType.PRODUCTION_ORDER_RELEASED,
+      aggregateType: NSOutbox.EAggregateType.PRODUCTION_ORDER,
+      aggregateId: savedOrder.id!,
+      payload: { ...payload },
+      status: NSOutbox.EStatus.PENDING,
+      attempts: 0,
+      lastError: null,
+      processedAt: null,
+    });
+
+    return {
+      id: savedOrder.id!,
+      orderNo: savedOrder.orderNo,
+      status: savedOrder.status,
+      isFrozen: savedOrder.isFrozen,
+      releasedAt: savedOrder.releasedAt!,
+      scadaDispatchStatus: savedOrder.scadaDispatchStatus,
+      outboxMessageId: outbox.id!,
+      outboxEventType: outbox.eventType,
+      outboxStatus: outbox.status,
+      batchCount: batchNumbers.length,
+    };
+  }
+
   private generateOrderNo(): string {
-    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     return `PO-${date}-${nanoid(8).toUpperCase()}`;
   }
 
   private generateFinishedLotNumber(): string {
-    const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     return `LOT-${date}-${nanoid(6).toUpperCase()}`;
   }
 }
