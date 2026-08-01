@@ -1,0 +1,120 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { InjectRepo } from 'ape-nestjs-typeorm3-kit';
+import { NSOutbox } from '~/common/enums';
+import { OutboxMessageEntity, OutboxMessageRepo } from '~/domains/primary';
+import {
+  ProcessOutboxResponseDto,
+  ProcessOutboxResultItemDto,
+} from './dto/process-outbox.dto';
+
+const DEFAULT_BATCH_SIZE = 20;
+
+@Injectable()
+export class OutboxPublisherService {
+  private readonly logger = new Logger(OutboxPublisherService.name);
+  private isRunning = false;
+
+  constructor(
+    @InjectRepo(OutboxMessageRepo)
+    private readonly outboxMessageRepo: OutboxMessageRepo,
+  ) {}
+
+  @Cron(CronExpression.EVERY_10_SECONDS)
+  async handleCron(): Promise<void> {
+    await this.processPending(DEFAULT_BATCH_SIZE);
+  }
+
+  async processPending(
+    limit = DEFAULT_BATCH_SIZE,
+  ): Promise<ProcessOutboxResponseDto> {
+    if (this.isRunning) {
+      this.logger.debug('Outbox worker already running — skip');
+      return { processed: 0, sent: 0, failed: 0, items: [] };
+    }
+
+    this.isRunning = true;
+    try {
+      const messages = await this.outboxMessageRepo.find({
+        where: { status: NSOutbox.EStatus.PENDING },
+        order: { createdDate: 'ASC' },
+        take: limit,
+      });
+
+      const items: ProcessOutboxResultItemDto[] = [];
+      let sent = 0;
+      let failed = 0;
+
+      for (const message of messages) {
+        const result = await this.processOne(message);
+        items.push(result);
+        if (result.status === 'SENT') sent += 1;
+        else failed += 1;
+      }
+
+      if (items.length > 0) {
+        this.logger.log(
+          `Outbox batch done: processed=${items.length} sent=${sent} failed=${failed}`,
+        );
+      }
+
+      return {
+        processed: items.length,
+        sent,
+        failed,
+        items,
+      };
+    } finally {
+      this.isRunning = false;
+    }
+  }
+
+  private async processOne(
+    message: OutboxMessageEntity,
+  ): Promise<ProcessOutboxResultItemDto> {
+    try {
+      await this.publishStub(message);
+
+      message.status = NSOutbox.EStatus.SENT;
+      message.attempts = (message.attempts ?? 0) + 1;
+      message.lastError = null;
+      message.processedAt = new Date();
+      await this.outboxMessageRepo.save(message);
+
+      return {
+        id: message.id!,
+        eventType: String(message.eventType),
+        aggregateId: message.aggregateId,
+        status: 'SENT',
+      };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+
+      message.status = NSOutbox.EStatus.FAILED;
+      message.attempts = (message.attempts ?? 0) + 1;
+      message.lastError = errorMessage;
+      message.processedAt = new Date();
+      await this.outboxMessageRepo.save(message);
+
+      this.logger.error(
+        `Outbox message ${message.id} failed: ${errorMessage}`,
+      );
+
+      return {
+        id: message.id!,
+        eventType: String(message.eventType),
+        aggregateId: message.aggregateId,
+        status: 'FAILED',
+        error: errorMessage,
+      };
+    }
+  }
+
+  /** Stub publisher — replace with RabbitMQ / SCADA client in later sprints */
+  private async publishStub(message: OutboxMessageEntity): Promise<void> {
+    this.logger.log(
+      `[OUTBOX STUB] publish eventType=${message.eventType} aggregate=${message.aggregateType}/${message.aggregateId} payload=${JSON.stringify(message.payload)}`,
+    );
+  }
+}
