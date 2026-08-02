@@ -14,3 +14,5 @@ export * from './batch/batch.entity';
 export * from './batch/batch.repo';
 export * from './outbox-message/outbox-message.entity';
 export * from './outbox-message/outbox-message.repo';
+export * from './material-transaction/material-transaction.entity';
+export * from './material-transaction/material-transaction.repo';
