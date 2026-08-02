@@ -1,12 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepo } from 'ape-nestjs-typeorm3-kit';
+import { BusinessException } from '~/@systems/exceptions';
 import { NSOutbox } from '~/common/enums';
 import { OutboxMessageEntity, OutboxMessageRepo } from '~/domains/primary';
 import {
   ProcessOutboxResponseDto,
   ProcessOutboxResultItemDto,
 } from './dto/process-outbox.dto';
+import { ScadaDispatchService } from './scada-dispatch.service';
 
 const DEFAULT_BATCH_SIZE = 20;
 
@@ -18,6 +20,7 @@ export class OutboxPublisherService {
   constructor(
     @InjectRepo(OutboxMessageRepo)
     private readonly outboxMessageRepo: OutboxMessageRepo,
+    private readonly scadaDispatchService: ScadaDispatchService,
   ) {}
 
   @Cron(CronExpression.EVERY_10_SECONDS)
@@ -73,7 +76,7 @@ export class OutboxPublisherService {
     message: OutboxMessageEntity,
   ): Promise<ProcessOutboxResultItemDto> {
     try {
-      await this.publishStub(message);
+      await this.publish(message);
 
       message.status = NSOutbox.EStatus.SENT;
       message.attempts = (message.attempts ?? 0) + 1;
@@ -111,10 +114,18 @@ export class OutboxPublisherService {
     }
   }
 
-  /** Stub publisher — replace with RabbitMQ / SCADA client in later sprints */
-  private async publishStub(message: OutboxMessageEntity): Promise<void> {
+  private async publish(message: OutboxMessageEntity): Promise<void> {
+    if (
+      message.eventType !== NSOutbox.EEventType.PRODUCTION_ORDER_RELEASED
+    ) {
+      throw new BusinessException(
+        `Unsupported outbox eventType "${message.eventType}"`,
+      );
+    }
+
+    await this.scadaDispatchService.dispatchFromPayload(message.payload);
     this.logger.log(
-      `[OUTBOX STUB] publish eventType=${message.eventType} aggregate=${message.aggregateType}/${message.aggregateId} payload=${JSON.stringify(message.payload)}`,
+      `[OUTBOX→SCADA] aggregateId=${message.aggregateId}`,
     );
   }
 }
