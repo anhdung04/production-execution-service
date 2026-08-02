@@ -10,6 +10,7 @@ import { ContextMiddleware, LoggerMiddleware } from "./@systems/middlewares";
 import { JwtModule } from "@nestjs/jwt";
 import { ScheduleModule } from "@nestjs/schedule";
 import { SharedCacheModule } from "./modules/@share/cache.module";
+import { RabbitMqModule } from "./modules/@share/rabbitmq/rabbitmq.module";
 import {
   AcceptLanguageResolver,
   HeaderResolver,
@@ -29,6 +30,7 @@ const globalModules = [
   }),
   ScheduleModule.forRoot(),
   SharedCacheModule,
+  RabbitMqModule,
   I18nModule.forRootAsync({
     useFactory: () => ({
       fallbackLanguage: "vi",

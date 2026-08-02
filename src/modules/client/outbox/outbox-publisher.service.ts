@@ -1,9 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepo } from 'ape-nestjs-typeorm3-kit';
+import { configEnv } from '~/@config/env';
 import { BusinessException } from '~/@systems/exceptions';
 import { NSOutbox } from '~/common/enums';
 import { OutboxMessageEntity, OutboxMessageRepo } from '~/domains/primary';
+import {
+  ProductionOutboxQueueMessage,
+} from '~/modules/@share/rabbitmq/rabbitmq.constants';
+import { RabbitMqService } from '~/modules/@share/rabbitmq/rabbitmq.service';
 import {
   ProcessOutboxResponseDto,
   ProcessOutboxResultItemDto,
@@ -20,6 +25,7 @@ export class OutboxPublisherService {
   constructor(
     @InjectRepo(OutboxMessageRepo)
     private readonly outboxMessageRepo: OutboxMessageRepo,
+    private readonly rabbitMqService: RabbitMqService,
     private readonly scadaDispatchService: ScadaDispatchService,
   ) {}
 
@@ -123,9 +129,36 @@ export class OutboxPublisherService {
       );
     }
 
+    if (this.rabbitMqService.isEnabled()) {
+      await this.publishToRabbit(message);
+      return;
+    }
+
+    // Fallback when RabbitMQ is not configured (local/dev without broker)
     await this.scadaDispatchService.dispatchFromPayload(message.payload);
     this.logger.log(
-      `[OUTBOX→SCADA] aggregateId=${message.aggregateId}`,
+      `[OUTBOX→SCADA direct] aggregateId=${message.aggregateId} (RabbitMQ disabled)`,
+    );
+  }
+
+  private async publishToRabbit(message: OutboxMessageEntity): Promise<void> {
+    const { RABBITMQ_QUEUE_PRODUCTION_EVENTS } = configEnv();
+    const queueMessage: ProductionOutboxQueueMessage = {
+      outboxMessageId: message.id!,
+      eventType: String(message.eventType),
+      aggregateType: String(message.aggregateType),
+      aggregateId: message.aggregateId,
+      payload: message.payload,
+      publishedAt: new Date().toISOString(),
+    };
+
+    await this.rabbitMqService.publish(
+      RABBITMQ_QUEUE_PRODUCTION_EVENTS,
+      queueMessage,
+    );
+
+    this.logger.log(
+      `[OUTBOX→RMQ] queue=${RABBITMQ_QUEUE_PRODUCTION_EVENTS} outboxId=${message.id} aggregateId=${message.aggregateId}`,
     );
   }
 }
