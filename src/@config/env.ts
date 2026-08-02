@@ -51,5 +51,10 @@ export function configEnv() {
     SQS_SECRET_ACCESS_KEY: process.env.SQS_SECRET_ACCESS_KEY,
     // REDIS CONFIG
     REDIS_URL: process.env.REDIS_URL,
-  } as NodeJS.ProcessEnv;
+    // RABBITMQ CONFIG
+    RABBITMQ_URL: process.env.RABBITMQ_URL,
+    RABBITMQ_QUEUE_PRODUCTION_EVENTS:
+      process.env.RABBITMQ_QUEUE_PRODUCTION_EVENTS ||
+      'mes.production.events',
+  } as unknown as NodeJS.ProcessEnv;
 }
