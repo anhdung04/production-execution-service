@@ -47,11 +47,15 @@ export class CreateProductionOrderDto {
   @Min(0.000001)
   batchSize: number;
 
-  @ApiProperty({ example: 'LINE-01' })
+  @ApiPropertyOptional({
+    example: 'LINE-01',
+    deprecated: true,
+    description: 'Deprecated code snapshot; use the assignment endpoint',
+  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(64)
-  lineCode: string;
+  lineCode?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -147,8 +151,12 @@ export class CreateProductionOrderResponseDto {
   @ApiProperty()
   recipeVersion: number;
 
-  @ApiProperty()
-  lineCode: string;
+  @ApiPropertyOptional({
+    nullable: true,
+    deprecated: true,
+    description: 'Production line code snapshot',
+  })
+  lineCode: string | null;
 
   @ApiPropertyOptional()
   finishedLotNumber?: string | null;

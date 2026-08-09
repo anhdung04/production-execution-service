@@ -9,13 +9,17 @@ import {
   ItemRepo,
   OrderMaterialRepo,
   OutboxMessageRepo,
+  ProductionOrderEntity,
   ProductionOrderRepo,
+  ProductionScheduleRepo,
   RecipeRepo,
+  ShiftRepo,
 } from "~/domains/primary";
 import { generateBatches } from "./domain/batch-generation";
 import { computeExplosion } from "./domain/recipe-explosion";
 import {
   assertCanRelease,
+  assertReleasePrerequisites,
   buildProductionOrderReleasedPayload,
 } from "./domain/release-order";
 import {
@@ -24,6 +28,7 @@ import {
   CreateProductionOrderResponseDto,
   OrderMaterialResponseDto,
 } from "./dto/create-production-order.dto";
+import { AssignProductionOrderDto } from "./dto/assign-production-order.dto";
 import { ReleaseProductionOrderResponseDto } from "./dto/release-production-order.dto";
 
 @Injectable()
@@ -41,6 +46,9 @@ export class ProductionOrderService {
     private readonly auditEventRepo: AuditEventRepo,
     @InjectRepo(ItemRepo) private readonly itemRepo: ItemRepo,
     @InjectRepo(RecipeRepo) private readonly recipeRepo: RecipeRepo,
+    @InjectRepo(ShiftRepo) private readonly shiftRepo: ShiftRepo,
+    @InjectRepo(ProductionScheduleRepo)
+    private readonly productionScheduleRepo: ProductionScheduleRepo,
   ) {}
 
   @DefTransaction()
@@ -168,13 +176,104 @@ export class ProductionOrderService {
       recipeId: order.recipeId,
       recipeCode: order.recipeCode,
       recipeVersion: order.recipeVersion,
-      lineCode: order.lineCode!,
+      lineCode: order.lineCode ?? null,
       finishedLotNumber: order.finishedLotNumber,
       plannedStartAt: order.plannedStartAt ?? null,
       plannedEndAt: order.plannedEndAt ?? null,
       materials,
       batches,
     };
+  }
+
+  @DefTransaction()
+  async assignOrganization(
+    id: string,
+    dto: AssignProductionOrderDto,
+  ): Promise<ProductionOrderEntity> {
+    const order = await this.productionOrderRepo.findForUpdateById(id);
+    if (!order) {
+      throw new BusinessException(`Production order "${id}" not found`);
+    }
+    if (
+      order.status !== NSProduction.EOrderStatus.DRAFT ||
+      order.isFrozen
+    ) {
+      throw new BusinessException(
+        'Only a non-frozen DRAFT production order can be assigned',
+      );
+    }
+
+    const schedules = await this.productionScheduleRepo.findByOrder(id);
+    if (schedules.length) {
+      throw new BusinessException(
+        'Production order assignment cannot change after scheduling',
+      );
+    }
+
+    const shift = await this.shiftRepo.findOne({
+      where: { id: dto.shiftId },
+      relations: [
+        'workCenter',
+        'workCenter.productionLine',
+        'workCenter.productionLine.factory',
+        'workCenter.productionLine.factory.site',
+      ],
+    });
+    const workCenter = shift?.workCenter;
+    const productionLine = workCenter?.productionLine;
+    const factory = productionLine?.factory;
+    const site = factory?.site;
+    if (
+      !shift?.isActive ||
+      !workCenter?.isActive ||
+      !productionLine?.isActive ||
+      !factory?.isActive ||
+      !site?.isActive ||
+      shift.id !== dto.shiftId ||
+      shift.workCenterId !== dto.workCenterId ||
+      workCenter.id !== dto.workCenterId ||
+      workCenter.productionLineId !== dto.productionLineId ||
+      productionLine.id !== dto.productionLineId ||
+      productionLine.factoryId !== dto.factoryId ||
+      factory.id !== dto.factoryId ||
+      factory.siteId !== dto.siteId ||
+      site.id !== dto.siteId
+    ) {
+      throw new BusinessException(
+        'Organization assignment must be an exact active Site → Factory → ProductionLine → WorkCenter → Shift hierarchy',
+      );
+    }
+
+    order.siteId = site.id!;
+    order.siteCode = site.code;
+    order.factoryId = factory.id!;
+    order.factoryCode = factory.code;
+    order.productionLineId = productionLine.id!;
+    order.lineCode = productionLine.code;
+    order.workCenterId = workCenter.id!;
+    order.workCenterCode = workCenter.code;
+    order.shiftId = shift.id!;
+    order.shiftCode = shift.code;
+    const saved = await this.productionOrderRepo.save(order);
+
+    await this.auditEventRepo.record({
+      action: NSAudit.EAction.PRODUCTION_ORDER_ASSIGNED,
+      subjectType: 'PRODUCTION_ORDER',
+      subjectId: saved.id!,
+      metadata: {
+        siteId: saved.siteId!,
+        siteCode: saved.siteCode!,
+        factoryId: saved.factoryId!,
+        factoryCode: saved.factoryCode!,
+        productionLineId: saved.productionLineId!,
+        lineCode: saved.lineCode!,
+        workCenterId: saved.workCenterId!,
+        workCenterCode: saved.workCenterCode!,
+        shiftId: saved.shiftId!,
+        shiftCode: saved.shiftCode!,
+      },
+    });
+    return saved;
   }
 
   @DefTransaction()
@@ -195,6 +294,28 @@ export class ProductionOrderService {
       a.batchNumber.localeCompare(b.batchNumber),
     );
     const batchNumbers = batches.map((b) => b.batchNumber);
+    const schedules = await this.productionScheduleRepo.findByOrder(order.id!);
+    assertReleasePrerequisites(
+      order,
+      batches.map((batch) => ({ id: batch.id! })),
+      schedules.map((schedule) => ({
+        batchId: schedule.batchId,
+        status: schedule.status,
+      })),
+    );
+    const releasedBatches = batches.map((batch) => {
+      const schedule = schedules.find(
+        (candidate) => candidate.batchId === batch.id,
+      )!;
+      return {
+        batchId: batch.id!,
+        batchNumber: batch.batchNumber,
+        plannedQty: Number(batch.planQty),
+        plannedStartAt: schedule.plannedStartAt.toISOString(),
+        plannedEndAt: schedule.plannedEndAt.toISOString(),
+        shiftCode: order.shiftCode!,
+      };
+    });
 
     const payload = buildProductionOrderReleasedPayload({
       orderId: order.id!,
@@ -205,8 +326,13 @@ export class ProductionOrderService {
       plannedQty: Number(order.plannedQty),
       uom: order.uom,
       lineCode: order.lineCode,
+      siteCode: order.siteCode,
+      factoryCode: order.factoryCode,
+      workCenterCode: order.workCenterCode,
+      shiftCode: order.shiftCode,
       finishedLotNumber: order.finishedLotNumber,
       batchNumbers,
+      batches: releasedBatches,
       releasedAt,
     });
 
@@ -215,6 +341,17 @@ export class ProductionOrderService {
     order.releasedAt = releasedAt; //
 
     const savedOrder = await this.productionOrderRepo.save(order);
+    const releasedScheduleCount =
+      await this.productionScheduleRepo.updateStatusAtomic(
+        schedules.map((schedule) => schedule.id!),
+        NSProduction.EScheduleStatus.CONFIRMED,
+        NSProduction.EScheduleStatus.RELEASED,
+      );
+    if (releasedScheduleCount !== schedules.length) {
+      throw new BusinessException(
+        'One or more production schedules changed during release',
+      );
+    }
 
     const outbox = await this.outboxMessageRepo.save({
       eventType: NSOutbox.EEventType.PRODUCTION_ORDER_RELEASED,

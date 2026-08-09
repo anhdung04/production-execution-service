@@ -205,6 +205,24 @@ HMAC-SHA256 over `<x-scada-timestamp>.<raw-body>` and sends the hex digest in
 and persists release, manual outbox retry, material consumption, and batch
 completion events in `audit_event`.
 
+### S11 organization and production scheduling
+
+The organization hierarchy is:
+
+```text
+Site → Factory → ProductionLine → WorkCenter → Shift → ShiftCalendar
+```
+
+Create a DRAFT production order, assign its exact active organization
+hierarchy with `PATCH /api/client/production-orders/:id/assignment`, then
+schedule every batch with `POST /api/client/production-schedules` or
+`PATCH /api/client/batches/:id/assign`. A schedule must fit the shift window
+in the Site timezone, stay within calendar capacity, and not overlap another
+batch on the same line. Release is rejected until every batch has exactly one
+confirmed schedule. Organization writes require `organization:manage`;
+schedule reads/writes require `schedule:read`/`schedule:manage`; PO create,
+assignment, and release require `production:manage`.
+
 ---
 
 ## 4. Global Services (ShareModule)

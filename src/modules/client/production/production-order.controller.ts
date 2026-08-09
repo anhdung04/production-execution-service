@@ -1,7 +1,17 @@
 import { Body, Param, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
-import { DefController, DefPost } from 'ape-nestjs-typeorm3-kit';
-import { ClientAuthGuard } from '~/modules/@share/auth';
+import {
+  DefController,
+  DefPatch,
+  DefPost,
+} from 'ape-nestjs-typeorm3-kit';
+import { ProductionOrderEntity } from '~/domains/primary';
+import {
+  ClientAuthGuard,
+  RequireScopes,
+  ScopesGuard,
+} from '~/modules/@share/auth';
+import { AssignProductionOrderDto } from './dto/assign-production-order.dto';
 import {
   CreateProductionOrderDto,
   CreateProductionOrderResponseDto,
@@ -10,7 +20,7 @@ import { ReleaseProductionOrderResponseDto } from './dto/release-production-orde
 import { ProductionOrderService } from './production-order.service';
 
 @DefController('production-orders')
-@UseGuards(ClientAuthGuard)
+@UseGuards(ClientAuthGuard, ScopesGuard)
 @ApiBearerAuth('bearer')
 export class ProductionOrderController {
   constructor(
@@ -21,15 +31,29 @@ export class ProductionOrderController {
     summary: 'Create production order (DRAFT + materials + batches)',
     bodyType: CreateProductionOrderDto,
   })
+  @RequireScopes('production:manage')
   async create(
     @Body() dto: CreateProductionOrderDto,
   ): Promise<CreateProductionOrderResponseDto> {
     return this.productionOrderService.create(dto);
   }
 
+  @DefPatch(':id/assignment', {
+    summary: 'Assign organization hierarchy to a DRAFT production order',
+    bodyType: AssignProductionOrderDto,
+  })
+  @RequireScopes('production:manage')
+  assignOrganization(
+    @Param('id') id: string,
+    @Body() dto: AssignProductionOrderDto,
+  ): Promise<ProductionOrderEntity> {
+    return this.productionOrderService.assignOrganization(id, dto);
+  }
+
   @DefPost(':id/release', {
     summary: 'Release production order (DRAFT → RELEASED + outbox event)',
   })
+  @RequireScopes('production:manage')
   async release(
     @Param('id') id: string,
   ): Promise<ReleaseProductionOrderResponseDto> {

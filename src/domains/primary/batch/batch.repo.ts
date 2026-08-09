@@ -6,6 +6,13 @@ import { BatchEntity } from './batch.entity';
 
 @DefEntityRepository(BatchEntity)
 export class BatchRepo extends PrimaryRepo<BatchEntity> {
+  findForUpdateById(id: string): Promise<BatchEntity | null> {
+    return this.createQueryBuilder('batch')
+      .setLock('pessimistic_write')
+      .where('batch.id = :id', { id })
+      .getOne();
+  }
+
   findForUpdate(
     productionOrderId: string,
     batchNumber: string,

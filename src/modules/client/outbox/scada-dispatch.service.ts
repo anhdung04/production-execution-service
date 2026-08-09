@@ -58,12 +58,30 @@ export class ScadaDispatchService {
       plannedQty: Number(payload.plannedQty ?? 0),
       uom: String(payload.uom ?? ''),
       lineCode: (payload.lineCode as string | null | undefined) ?? null,
+      siteCode: (payload.siteCode as string | null | undefined) ?? null,
+      factoryCode: (payload.factoryCode as string | null | undefined) ?? null,
+      workCenterCode:
+        (payload.workCenterCode as string | null | undefined) ?? null,
+      shiftCode: (payload.shiftCode as string | null | undefined) ?? null,
       finishedLotNumber:
         (payload.finishedLotNumber as string | null | undefined) ?? null,
       batchCount: Number(payload.batchCount ?? 0),
       batchNumbers: Array.isArray(payload.batchNumbers)
         ? payload.batchNumbers.map(String)
         : [],
+      batches: Array.isArray(payload.batches)
+        ? payload.batches.map((batch) => {
+            const value = batch as Record<string, unknown>;
+            return {
+              batchId: String(value.batchId ?? ''),
+              batchNumber: String(value.batchNumber ?? ''),
+              plannedQty: Number(value.plannedQty ?? 0),
+              plannedStartAt: String(value.plannedStartAt ?? ''),
+              plannedEndAt: String(value.plannedEndAt ?? ''),
+              shiftCode: String(value.shiftCode ?? ''),
+            };
+          })
+        : undefined,
       releasedAt: String(payload.releasedAt ?? new Date().toISOString()),
     };
   }

@@ -1,12 +1,42 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
+  IsDateString,
   IsNumber,
   IsOptional,
   IsString,
   IsUUID,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class MockScadaBatchDto {
+  @ApiProperty()
+  @IsUUID()
+  batchId: string;
+
+  @ApiProperty()
+  @IsString()
+  batchNumber: string;
+
+  @ApiProperty()
+  @IsNumber()
+  @Min(0)
+  plannedQty: number;
+
+  @ApiProperty()
+  @IsDateString()
+  plannedStartAt: string;
+
+  @ApiProperty()
+  @IsDateString()
+  plannedEndAt: string;
+
+  @ApiProperty()
+  @IsString()
+  shiftCode: string;
+}
 
 export class MockScadaReceiveOrderDto {
   @ApiProperty({ example: 'ProductionOrderReleased' })
@@ -48,6 +78,26 @@ export class MockScadaReceiveOrderDto {
   @IsString()
   lineCode?: string | null;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  siteCode?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  factoryCode?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  workCenterCode?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  shiftCode?: string | null;
+
   @ApiPropertyOptional({ example: 'LOT-20260801-XYZ' })
   @IsOptional()
   @IsString()
@@ -62,6 +112,13 @@ export class MockScadaReceiveOrderDto {
   @IsArray()
   @IsString({ each: true })
   batchNumbers: string[];
+
+  @ApiPropertyOptional({ type: [MockScadaBatchDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MockScadaBatchDto)
+  batches?: MockScadaBatchDto[];
 
   @ApiProperty({ example: '2026-08-01T10:00:00.000Z' })
   @IsString()
@@ -95,6 +152,18 @@ export class MockScadaReceivedOrderDto {
   @ApiProperty()
   lineCode: string | null;
 
+  @ApiPropertyOptional()
+  siteCode?: string | null;
+
+  @ApiPropertyOptional()
+  factoryCode?: string | null;
+
+  @ApiPropertyOptional()
+  workCenterCode?: string | null;
+
+  @ApiPropertyOptional()
+  shiftCode?: string | null;
+
   @ApiProperty()
   plannedQty: number;
 
@@ -106,6 +175,9 @@ export class MockScadaReceivedOrderDto {
 
   @ApiProperty({ type: [String] })
   batchNumbers: string[];
+
+  @ApiPropertyOptional({ type: [MockScadaBatchDto] })
+  batches?: MockScadaBatchDto[];
 
   @ApiProperty()
   releasedAt: string;

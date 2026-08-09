@@ -14,6 +14,7 @@ import {
   MaterialTransactionRepo,
   OrderMaterialRepo,
   ProductionOrderRepo,
+  ProductionScheduleRepo,
 } from '~/domains/primary';
 import {
   addActualQty,
@@ -42,6 +43,8 @@ export class BatchCompletionService {
     private readonly idempotencyRequestRepo: IdempotencyRequestRepo,
     @InjectRepo(AuditEventRepo)
     private readonly auditEventRepo: AuditEventRepo,
+    @InjectRepo(ProductionScheduleRepo)
+    private readonly productionScheduleRepo: ProductionScheduleRepo,
   ) {}
 
   @DefTransaction()
@@ -125,6 +128,17 @@ export class BatchCompletionService {
       await this.batchRepo.completeWithActualQtyIncrement(batch.id!, dto.qty);
     batch.actualQty = batchActualQty;
     batch.status = NSProduction.EBatchStatus.COMPLETED;
+    const scheduleCompleted =
+      await this.productionScheduleRepo.updateBatchStatusAtomic(
+        batch.id!,
+        NSProduction.EScheduleStatus.RELEASED,
+        NSProduction.EScheduleStatus.COMPLETED,
+      );
+    if (!scheduleCompleted) {
+      throw new BusinessException(
+        `Batch "${batch.batchNumber}" does not have a RELEASED schedule`,
+      );
+    }
 
     const allBatches = await this.batchRepo.find({
       where: { productionOrderId: order.id! },

@@ -10,9 +10,14 @@ import {
 import { NSProduction } from '~/common/enums';
 import { PrimaryBaseEntity } from '~/domains/primary/primary-base.entity';
 import { BatchEntity } from '../batch/batch.entity';
+import { FactoryEntity } from '../factory/factory.entity';
 import { ItemEntity } from '../item/item.entity';
 import { OrderMaterialEntity } from '../order-material/order-material.entity';
+import { ProductionLineEntity } from '../production-line/production-line.entity';
 import { RecipeEntity } from '../recipe/recipe.entity';
+import { ShiftEntity } from '../shift/shift.entity';
+import { SiteEntity } from '../site/site.entity';
+import { WorkCenterEntity } from '../work-center/work-center.entity';
 
 @Entity('production_order')
 export class ProductionOrderEntity extends PrimaryBaseEntity {
@@ -74,6 +79,70 @@ export class ProductionOrderEntity extends PrimaryBaseEntity {
   @ApiPropertyOptional({ example: 'LINE-01' })
   @Column({ type: 'varchar', length: 64, nullable: true })
   lineCode?: string | null;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  siteId?: string | null;
+
+  @ManyToOne(() => SiteEntity, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'siteId' })
+  site?: SiteEntity | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  siteCode?: string | null;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  factoryId?: string | null;
+
+  @ManyToOne(() => FactoryEntity, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'factoryId' })
+  factory?: FactoryEntity | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  factoryCode?: string | null;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  productionLineId?: string | null;
+
+  @ManyToOne(() => ProductionLineEntity, {
+    onDelete: 'RESTRICT',
+    nullable: true,
+  })
+  @JoinColumn({ name: 'productionLineId' })
+  productionLine?: ProductionLineEntity | null;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  workCenterId?: string | null;
+
+  @ManyToOne(() => WorkCenterEntity, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'workCenterId' })
+  workCenter?: WorkCenterEntity | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  workCenterCode?: string | null;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  shiftId?: string | null;
+
+  @ManyToOne(() => ShiftEntity, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'shiftId' })
+  shift?: ShiftEntity | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  shiftCode?: string | null;
 
   @ApiPropertyOptional()
   @Column({ type: 'timestamptz', nullable: true })
