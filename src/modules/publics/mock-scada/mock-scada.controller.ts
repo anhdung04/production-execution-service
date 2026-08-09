@@ -1,5 +1,11 @@
-import { Body } from '@nestjs/common';
+import { Body, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { DefController, DefGet, DefPost } from 'ape-nestjs-typeorm3-kit';
+import {
+  ClientAuthGuard,
+  RequireScopes,
+  ScopesGuard,
+} from '~/modules/@share/auth';
 import {
   MockScadaReceiveOrderDto,
   MockScadaReceiveOrderResponseDto,
@@ -8,6 +14,9 @@ import {
 import { MockScadaService } from './mock-scada.service';
 
 @DefController('mock-scada')
+@UseGuards(ClientAuthGuard, ScopesGuard)
+@RequireScopes('mock-scada:manage')
+@ApiBearerAuth('bearer')
 export class MockScadaController {
   constructor(private readonly mockScadaService: MockScadaService) {}
 

@@ -1,20 +1,21 @@
-import { Injectable, NestMiddleware } from '@nestjs/common';
-import { Request, Response } from 'express';
+import { Injectable, Logger, NestMiddleware } from '@nestjs/common';
+import { NextFunction, Request, Response } from 'express';
+import { KEY_HEADER } from '~/common/constants';
 
 @Injectable()
 export class LoggerMiddleware implements NestMiddleware {
-  use(req: Request, res: Response, next: Function) {
-    console.log('---------LoggerMiddleware----------');
-    if (req.body) {
-      //  console.log("[BODY] ", JSON.stringify(req.body));
-    }
-    if (req.params) {
-      //  console.log("[PARAMS] ", JSON.stringify(req.params));
-    }
-    if (req.query) {
-      //  console.log("[QUERY] ", JSON.stringify(req.query));
-    }
-    console.log('-------------------');
+  private readonly logger = new Logger('HTTP');
+
+  use(req: Request, res: Response, next: NextFunction): void {
+    const startedAt = Date.now();
+    const correlationId = String(
+      res.getHeader(KEY_HEADER.CORRELATION_ID) ?? '',
+    );
+    res.on('finish', () => {
+      this.logger.log(
+        `${req.method} ${req.originalUrl} ${res.statusCode} ${Date.now() - startedAt}ms correlationId=${correlationId}`,
+      );
+    });
     next();
   }
 }

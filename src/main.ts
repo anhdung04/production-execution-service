@@ -43,7 +43,9 @@ const configSwagger = (app: INestApplication) => {
 
 const bootstrap = async () => {
   setupTransactionContext();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
   const port = process.env.PORT || 3000;
 
   //#region Common config

@@ -7,8 +7,8 @@ export class RequestContext {
   public request: Request;
   public response: Response;
   public attributes: { [key: string]: any } = {};
-  constructor(request: Request, response: Response) {
-    this.id = v4();
+  constructor(request: Request, response: Response, id = v4()) {
+    this.id = id;
     this.request = request;
     this.response = response;
     this.attributes = {};
@@ -57,5 +57,9 @@ export class RequestContext {
     const req = RequestContext.currentRequest();
     const { headers = {} } = req;
     return headers[key];
+  }
+
+  public static currentId(): string | undefined {
+    return RequestContext.currentRequestContext()?.id;
   }
 }

@@ -1,5 +1,7 @@
-import { Body } from '@nestjs/common';
+import { Body, UseGuards } from '@nestjs/common';
+import { ApiHeader } from '@nestjs/swagger';
 import { DefController, DefPost } from 'ape-nestjs-typeorm3-kit';
+import { ScadaSignatureGuard } from '~/modules/@share/auth';
 import {
   AcceptMaterialConsumptionDto,
   AcceptMaterialConsumptionResponseDto,
@@ -7,6 +9,9 @@ import {
 import { MaterialConsumptionService } from './material-consumption.service';
 
 @DefController('scada')
+@UseGuards(ScadaSignatureGuard)
+@ApiHeader({ name: 'x-scada-timestamp', required: true })
+@ApiHeader({ name: 'x-scada-signature', required: true })
 export class MaterialConsumptionController {
   constructor(
     private readonly materialConsumptionService: MaterialConsumptionService,

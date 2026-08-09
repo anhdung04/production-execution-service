@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectRepo } from 'ape-nestjs-typeorm3-kit';
+import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { BusinessException } from '~/@systems/exceptions';
 import { NSProduction } from '~/common/enums';
 import { BatchRepo, ProductionOrderRepo } from '~/domains/primary';
@@ -68,10 +68,9 @@ export class ScadaDispatchService {
     };
   }
 
+  @DefTransaction()
   private async markOrderDispatched(orderId: string): Promise<void> {
-    const order = await this.productionOrderRepo.findOne({
-      where: { id: orderId },
-    });
+    const order = await this.productionOrderRepo.findForUpdateById(orderId);
     if (!order) {
       throw new BusinessException(
         `Production order "${orderId}" not found for SCADA dispatch`,

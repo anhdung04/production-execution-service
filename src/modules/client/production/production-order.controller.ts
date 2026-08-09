@@ -1,5 +1,7 @@
-import { Body, Param } from '@nestjs/common';
+import { Body, Param, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
 import { DefController, DefPost } from 'ape-nestjs-typeorm3-kit';
+import { ClientAuthGuard } from '~/modules/@share/auth';
 import {
   CreateProductionOrderDto,
   CreateProductionOrderResponseDto,
@@ -8,6 +10,8 @@ import { ReleaseProductionOrderResponseDto } from './dto/release-production-orde
 import { ProductionOrderService } from './production-order.service';
 
 @DefController('production-orders')
+@UseGuards(ClientAuthGuard)
+@ApiBearerAuth('bearer')
 export class ProductionOrderController {
   constructor(
     private readonly productionOrderService: ProductionOrderService,

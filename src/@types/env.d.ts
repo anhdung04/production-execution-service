@@ -23,6 +23,9 @@ declare namespace NodeJS {
     JWT_EXPIRY: string;
     JWT_REFRESH_TOKEN_SECRET: string;
     JWT_REFRESH_TOKEN_EXPIRY: string;
+    ERP_API_TOKEN: string;
+    SCADA_WEBHOOK_SECRET: string;
+    SCADA_WEBHOOK_MAX_SKEW_MS: number;
     // TELEGRAM CONFIG
     PROJECT_NAME: string;
     SOURCE_CODE: string;
@@ -47,5 +50,14 @@ declare namespace NodeJS {
     SQS_SECRET_ACCESS_KEY: string;
     // REDIS CONFIG
     REDIS_URL: string;
+    // RABBITMQ CONFIG
+    RABBITMQ_URL: string;
+    RABBITMQ_QUEUE_PRODUCTION_EVENTS: string;
+    // OUTBOX CONFIG
+    OUTBOX_BATCH_SIZE: number;
+    OUTBOX_MAX_ATTEMPTS: number;
+    OUTBOX_RETRY_BASE_MS: number;
+    OUTBOX_RETRY_MAX_MS: number;
+    OUTBOX_LEASE_MS: number;
   }
 }

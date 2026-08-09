@@ -4,6 +4,12 @@ import { RedisService } from "./services/redis.service";
 import { MailService } from "./services/mail.service";
 import { ChildModule } from "ape-nestjs-typeorm3-kit";
 import { REFIX_MODULE } from "../config-module";
+import {
+  ClientAuthGuard,
+  ErpTokenGuard,
+  ScadaSignatureGuard,
+  ScopesGuard,
+} from "./auth";
 
 /**
  * ShareModule là Global Aggregator Module.
@@ -13,8 +19,24 @@ import { REFIX_MODULE } from "../config-module";
 @ChildModule({
   prefix: REFIX_MODULE.share,
   imports: [],
-  providers: [UploadFileService, RedisService, MailService],
-  exports: [UploadFileService, RedisService, MailService],
+  providers: [
+    UploadFileService,
+    RedisService,
+    MailService,
+    ClientAuthGuard,
+    ErpTokenGuard,
+    ScadaSignatureGuard,
+    ScopesGuard,
+  ],
+  exports: [
+    UploadFileService,
+    RedisService,
+    MailService,
+    ClientAuthGuard,
+    ErpTokenGuard,
+    ScadaSignatureGuard,
+    ScopesGuard,
+  ],
   controllers: [],
 })
 export class ShareModule implements NestModule {

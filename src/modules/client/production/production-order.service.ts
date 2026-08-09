@@ -2,8 +2,9 @@ import { Injectable } from "@nestjs/common";
 import { DefTransaction, InjectRepo } from "ape-nestjs-typeorm3-kit";
 import { nanoid } from "nanoid";
 import { BusinessException } from "~/@systems/exceptions";
-import { NSOutbox, NSProduction } from "~/common/enums";
+import { NSAudit, NSOutbox, NSProduction } from "~/common/enums";
 import {
+  AuditEventRepo,
   BatchRepo,
   ItemRepo,
   OrderMaterialRepo,
@@ -36,6 +37,8 @@ export class ProductionOrderService {
     private readonly batchRepo: BatchRepo,
     @InjectRepo(OutboxMessageRepo)
     private readonly outboxMessageRepo: OutboxMessageRepo,
+    @InjectRepo(AuditEventRepo)
+    private readonly auditEventRepo: AuditEventRepo,
     @InjectRepo(ItemRepo) private readonly itemRepo: ItemRepo,
     @InjectRepo(RecipeRepo) private readonly recipeRepo: RecipeRepo,
   ) {}
@@ -176,10 +179,7 @@ export class ProductionOrderService {
 
   @DefTransaction()
   async release(id: string): Promise<ReleaseProductionOrderResponseDto> {
-    const order = await this.productionOrderRepo.findOne({
-      where: { id },
-      relations: ["batches"],
-    });
+    const order = await this.productionOrderRepo.findForUpdateById(id);
     if (!order) {
       throw new BusinessException(`Production order "${id}" not found`);
     }
@@ -187,7 +187,11 @@ export class ProductionOrderService {
     assertCanRelease(order.status);
 
     const releasedAt = new Date();
-    const batches = [...(order.batches ?? [])].sort((a, b) =>
+    const batches = await this.batchRepo.find({
+      where: { productionOrderId: order.id! },
+      order: { batchNumber: "ASC" },
+    });
+    batches.sort((a, b) =>
       a.batchNumber.localeCompare(b.batchNumber),
     );
     const batchNumbers = batches.map((b) => b.batchNumber);
@@ -221,6 +225,20 @@ export class ProductionOrderService {
       attempts: 0,
       lastError: null,
       processedAt: null,
+      nextAttemptAt: null,
+      lockedAt: null,
+      lockToken: null,
+      deadLetteredAt: null,
+    });
+    await this.auditEventRepo.record({
+      action: NSAudit.EAction.PRODUCTION_ORDER_RELEASED,
+      subjectType: 'PRODUCTION_ORDER',
+      subjectId: savedOrder.id!,
+      metadata: {
+        orderNo: savedOrder.orderNo,
+        outboxMessageId: outbox.id!,
+        batchCount: batchNumbers.length,
+      },
     });
 
     return {

@@ -1,10 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { BusinessException } from '~/@systems/exceptions';
-import { NSProduction } from '~/common/enums';
+import { NSAudit, NSProduction } from '~/common/enums';
 import {
+  EIdempotencyOperation,
+  hashIdempotencyPayload,
+  IDEMPOTENCY_SOURCE_SCADA,
+} from '~/common/helpers';
+import {
+  AuditEventRepo,
   BatchRepo,
-  MaterialTransactionEntity,
+  IdempotencyRequestRepo,
   MaterialTransactionRepo,
   OrderMaterialRepo,
   ProductionOrderRepo,
@@ -32,25 +38,32 @@ export class BatchCompletionService {
     private readonly orderMaterialRepo: OrderMaterialRepo,
     @InjectRepo(MaterialTransactionRepo)
     private readonly materialTransactionRepo: MaterialTransactionRepo,
+    @InjectRepo(IdempotencyRequestRepo)
+    private readonly idempotencyRequestRepo: IdempotencyRequestRepo,
+    @InjectRepo(AuditEventRepo)
+    private readonly auditEventRepo: AuditEventRepo,
   ) {}
 
   @DefTransaction()
   async accept(
     dto: AcceptBatchCompletionDto,
   ): Promise<AcceptBatchCompletionResponseDto> {
-    const existing = await this.materialTransactionRepo.findOne({
-      where: {
-        externalId: dto.externalId,
-        transactionType: NSProduction.ETransactionType.WIP_COMPLETION,
-      },
-    });
-    if (existing) {
-      return this.buildIdempotentResponse(existing);
+    const reservation =
+      await this.idempotencyRequestRepo.reserve<AcceptBatchCompletionResponseDto>(
+        {
+          sourceSystem: IDEMPOTENCY_SOURCE_SCADA,
+          operation: EIdempotencyOperation.BATCH_COMPLETION,
+          externalId: dto.externalId,
+          requestHash: this.hashRequest(dto),
+        },
+      );
+    if ('response' in reservation) {
+      return { ...reservation.response, duplicate: true };
     }
 
-    const order = await this.productionOrderRepo.findOne({
-      where: { orderNo: dto.orderNo },
-    });
+    const order = await this.productionOrderRepo.findForUpdateByOrderNo(
+      dto.orderNo,
+    );
     if (!order) {
       throw new BusinessException(
         `Production order "${dto.orderNo}" not found`,
@@ -58,12 +71,10 @@ export class BatchCompletionService {
     }
     assertOrderCanComplete(order.status);
 
-    const batch = await this.batchRepo.findOne({
-      where: {
-        productionOrderId: order.id!,
-        batchNumber: dto.batchNumber,
-      },
-    });
+    const batch = await this.batchRepo.findForUpdate(
+      order.id!,
+      dto.batchNumber,
+    );
     if (!batch) {
       throw new BusinessException(
         `Batch "${dto.batchNumber}" not found on order "${dto.orderNo}"`,
@@ -71,9 +82,9 @@ export class BatchCompletionService {
     }
     assertBatchCanComplete(batch.status);
 
-    const materials = await this.orderMaterialRepo.find({
-      where: { productionOrderId: order.id! },
-    });
+    const materials = await this.orderMaterialRepo.findForUpdateByOrder(
+      order.id!,
+    );
     const product = resolveProductMaterial(
       materials.map((m) => ({
         id: m.id!,
@@ -88,8 +99,8 @@ export class BatchCompletionService {
     );
 
     const completedAt = new Date(dto.completedAt);
-    const productActualQty = addActualQty(product.actualQty, dto.qty);
-    const batchActualQty = addActualQty(Number(batch.actualQty), dto.qty);
+    addActualQty(product.actualQty, dto.qty);
+    addActualQty(Number(batch.actualQty), dto.qty);
 
     const txn = await this.materialTransactionRepo.save({
       productionOrderId: order.id!,
@@ -106,13 +117,14 @@ export class BatchCompletionService {
       operatorId: dto.operatorId ?? null,
     });
 
-    const productEntity = materials.find((m) => m.id === product.id)!;
-    productEntity.actualQty = productActualQty;
-    await this.orderMaterialRepo.save(productEntity);
-
+    const productActualQty = await this.orderMaterialRepo.incrementActualQty(
+      product.id,
+      dto.qty,
+    );
+    const batchActualQty =
+      await this.batchRepo.completeWithActualQtyIncrement(batch.id!, dto.qty);
     batch.actualQty = batchActualQty;
     batch.status = NSProduction.EBatchStatus.COMPLETED;
-    await this.batchRepo.save(batch);
 
     const allBatches = await this.batchRepo.find({
       where: { productionOrderId: order.id! },
@@ -129,7 +141,7 @@ export class BatchCompletionService {
       orderStatus = order.status;
     }
 
-    return {
+    const response: AcceptBatchCompletionResponseDto = {
       accepted: true,
       duplicate: false,
       productionOrderId: order.id!,
@@ -144,40 +156,37 @@ export class BatchCompletionService {
       productActualQty,
       externalId: dto.externalId,
     };
+
+    await this.idempotencyRequestRepo.complete(reservation.id, response);
+    await this.auditEventRepo.record({
+      action: NSAudit.EAction.BATCH_COMPLETED,
+      subjectType: 'BATCH',
+      subjectId: batch.id!,
+      externalId: dto.externalId,
+      metadata: {
+        productionOrderId: order.id!,
+        orderNo: order.orderNo,
+        batchNumber: batch.batchNumber,
+        transactionId: txn.id!,
+        qty: dto.qty,
+        uom: dto.uom,
+        operatorId: dto.operatorId ?? null,
+        orderStatus,
+      },
+    });
+    return response;
   }
 
-  private async buildIdempotentResponse(
-    existing: MaterialTransactionEntity,
-  ): Promise<AcceptBatchCompletionResponseDto> {
-    const order = await this.productionOrderRepo.findOne({
-      where: { id: existing.productionOrderId },
+  private hashRequest(dto: AcceptBatchCompletionDto): string {
+    return hashIdempotencyPayload({
+      version: 1,
+      orderNo: dto.orderNo,
+      batchNumber: dto.batchNumber,
+      completedAt: new Date(dto.completedAt).toISOString(),
+      qty: Number(dto.qty),
+      uom: dto.uom,
+      lotNumber: dto.lotNumber ?? null,
+      operatorId: dto.operatorId ?? null,
     });
-    const batch = await this.batchRepo.findOne({
-      where: { id: existing.batchId },
-    });
-    const product = await this.orderMaterialRepo.findOne({
-      where: { id: existing.orderMaterialId },
-    });
-    if (!order || !batch || !product) {
-      throw new BusinessException(
-        `Idempotent replay failed for externalId "${existing.externalId}"`,
-      );
-    }
-
-    return {
-      accepted: true,
-      duplicate: true,
-      productionOrderId: order.id!,
-      orderNo: order.orderNo,
-      orderStatus: order.status,
-      batchId: batch.id!,
-      batchNumber: batch.batchNumber,
-      batchStatus: batch.status,
-      batchActualQty: Number(batch.actualQty),
-      transactionId: existing.id!,
-      orderMaterialId: product.id!,
-      productActualQty: Number(product.actualQty),
-      externalId: existing.externalId,
-    };
   }
 }

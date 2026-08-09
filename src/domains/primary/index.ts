@@ -16,3 +16,7 @@ export * from './outbox-message/outbox-message.entity';
 export * from './outbox-message/outbox-message.repo';
 export * from './material-transaction/material-transaction.entity';
 export * from './material-transaction/material-transaction.repo';
+export * from './idempotency-request/idempotency-request.entity';
+export * from './idempotency-request/idempotency-request.repo';
+export * from './audit-event/audit-event.entity';
+export * from './audit-event/audit-event.repo';

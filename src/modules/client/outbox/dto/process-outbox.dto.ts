@@ -26,8 +26,8 @@ export class ProcessOutboxResultItemDto {
   @ApiProperty()
   aggregateId: string;
 
-  @ApiProperty({ enum: ['SENT', 'FAILED'] })
-  status: 'SENT' | 'FAILED';
+  @ApiProperty({ enum: ['SENT', 'RETRY', 'DEAD_LETTER'] })
+  status: 'SENT' | 'RETRY' | 'DEAD_LETTER';
 
   @ApiPropertyOptional()
   error?: string;
@@ -42,6 +42,12 @@ export class ProcessOutboxResponseDto {
 
   @ApiProperty()
   failed: number;
+
+  @ApiProperty()
+  retried: number;
+
+  @ApiProperty()
+  deadLettered: number;
 
   @ApiProperty({ type: [ProcessOutboxResultItemDto] })
   items: ProcessOutboxResultItemDto[];

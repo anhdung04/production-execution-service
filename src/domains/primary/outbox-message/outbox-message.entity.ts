@@ -5,6 +5,8 @@ import { PrimaryBaseEntity } from '~/domains/primary/primary-base.entity';
 
 @Entity('outbox_message')
 @Index(['status', 'createdDate'])
+@Index(['status', 'nextAttemptAt', 'createdDate'])
+@Index(['aggregateType', 'aggregateId', 'eventType'], { unique: true })
 export class OutboxMessageEntity extends PrimaryBaseEntity {
   @ApiProperty({ enum: NSOutbox.EEventType })
   @Index()
@@ -48,4 +50,21 @@ export class OutboxMessageEntity extends PrimaryBaseEntity {
   @ApiPropertyOptional()
   @Column({ type: 'timestamptz', nullable: true })
   processedAt?: Date | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'timestamptz', nullable: true })
+  nextAttemptAt?: Date | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'timestamptz', nullable: true })
+  lockedAt?: Date | null;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  lockToken?: string | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'timestamptz', nullable: true })
+  deadLetteredAt?: Date | null;
 }

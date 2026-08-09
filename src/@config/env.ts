@@ -26,6 +26,11 @@ export function configEnv() {
     JWT_EXPIRY: process.env.JWT_EXPIRY,
     JWT_REFRESH_TOKEN_SECRET: process.env.JWT_REFRESH_TOKEN_SECRET,
     JWT_REFRESH_TOKEN_EXPIRY: process.env.JWT_REFRESH_TOKEN_EXPIRY,
+    ERP_API_TOKEN: process.env.ERP_API_TOKEN,
+    SCADA_WEBHOOK_SECRET: process.env.SCADA_WEBHOOK_SECRET,
+    SCADA_WEBHOOK_MAX_SKEW_MS: Number(
+      process.env.SCADA_WEBHOOK_MAX_SKEW_MS || 300000,
+    ),
 
     // TELEGRAM CONFIG
     PROJECT_NAME: process.env.PROJECT_NAME,
@@ -56,5 +61,11 @@ export function configEnv() {
     RABBITMQ_QUEUE_PRODUCTION_EVENTS:
       process.env.RABBITMQ_QUEUE_PRODUCTION_EVENTS ||
       'mes.production.events',
+    // OUTBOX CONFIG
+    OUTBOX_BATCH_SIZE: Number(process.env.OUTBOX_BATCH_SIZE || 20),
+    OUTBOX_MAX_ATTEMPTS: Number(process.env.OUTBOX_MAX_ATTEMPTS || 8),
+    OUTBOX_RETRY_BASE_MS: Number(process.env.OUTBOX_RETRY_BASE_MS || 5000),
+    OUTBOX_RETRY_MAX_MS: Number(process.env.OUTBOX_RETRY_MAX_MS || 900000),
+    OUTBOX_LEASE_MS: Number(process.env.OUTBOX_LEASE_MS || 60000),
   } as unknown as NodeJS.ProcessEnv;
 }

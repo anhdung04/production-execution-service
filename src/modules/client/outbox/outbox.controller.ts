@@ -1,23 +1,58 @@
-import { Query } from '@nestjs/common';
-import { DefController, DefPost } from 'ape-nestjs-typeorm3-kit';
+import { Param, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { DefController, DefGet, DefPost } from 'ape-nestjs-typeorm3-kit';
+import {
+  ClientAuthGuard,
+  RequireScopes,
+  ScopesGuard,
+} from '~/modules/@share/auth';
+import {
+  ListOutboxQueryDto,
+  ListOutboxResponseDto,
+  OutboxIdParamDto,
+  RetryOutboxResponseDto,
+} from './dto/outbox-operations.dto';
 import {
   ProcessOutboxQueryDto,
   ProcessOutboxResponseDto,
 } from './dto/process-outbox.dto';
+import { OutboxOperationsService } from './outbox-operations.service';
 import { OutboxPublisherService } from './outbox-publisher.service';
 
 @DefController('outbox')
+@UseGuards(ClientAuthGuard, ScopesGuard)
+@ApiBearerAuth('bearer')
 export class OutboxController {
   constructor(
     private readonly outboxPublisherService: OutboxPublisherService,
+    private readonly outboxOperationsService: OutboxOperationsService,
   ) {}
 
-  @DefPost('process', {
-    summary: 'Process PENDING outbox messages (manual trigger / demo)',
+  @DefGet('', {
+    summary: 'List outbox delivery state for operations',
   })
+  @RequireScopes('outbox:read')
+  list(
+    @Query() query: ListOutboxQueryDto,
+  ): Promise<ListOutboxResponseDto> {
+    return this.outboxOperationsService.list(query);
+  }
+
+  @DefPost('process', {
+    summary: 'Claim and process available outbox messages',
+  })
+  @RequireScopes('outbox:manage')
   async process(
     @Query() query: ProcessOutboxQueryDto,
   ): Promise<ProcessOutboxResponseDto> {
     return this.outboxPublisherService.processPending(query.limit ?? 20);
+  }
+
+  @DefPost(':id/retry', {
+    summary: 'Retry a failed or dead-lettered outbox message',
+  })
+  @RequireScopes('outbox:manage')
+  retry(@Param() params: OutboxIdParamDto): Promise<RetryOutboxResponseDto> {
+    return this.outboxOperationsService.retry(params.id);
   }
 }

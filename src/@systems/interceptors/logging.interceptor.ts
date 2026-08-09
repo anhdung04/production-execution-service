@@ -11,6 +11,7 @@ import { performance } from "perf_hooks";
 import * as os from "os";
 import axios from "axios";
 import { configEnv } from "../../@config/env";
+import { RequestContext } from "../../@core/context";
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
@@ -73,6 +74,7 @@ export class LoggingInterceptor implements NestInterceptor {
           const currentHeap = (endMemory.heapUsed / 1024 / 1024).toFixed(2);
           const podHostname = os.hostname();
           const loadAvg = os.loadavg()[0].toFixed(2);
+          const correlationId = RequestContext.currentId() ?? "N/A";
 
           const logMessage =
             `🚀 *[${PROJECT}] PERFORMANCE ALERT*\n` +
@@ -83,6 +85,7 @@ export class LoggingInterceptor implements NestInterceptor {
             `────────────────────\n` +
             `🔴 *Issue:* ${duration > THRESHOLD_DURATION ? "🐢 Slow " : ""}${memoryDiffMB > THRESHOLD_MEMORY ? "🐘 Memory " : ""}${cpuTimeMs > THRESHOLD_CPU ? "🔥 CPU " : ""}\n` +
             `🛣 *Route:* \`${method} ${url}\`\n` + // Method và Path của API bị cảnh báo
+            `🔗 *Correlation:* \`${correlationId}\`\n` +
             `🧩 *Handler:* \`${className}.${handlerName}\`\n` + // Class và Function xử lý logic trong NestJS
             `────────────────────\n` +
             `📊 *Execution Metrics (Diff):*\n` +

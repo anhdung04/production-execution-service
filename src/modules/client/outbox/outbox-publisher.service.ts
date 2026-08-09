@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepo } from 'ape-nestjs-typeorm3-kit';
+import { randomUUID } from 'crypto';
 import { configEnv } from '~/@config/env';
 import { BusinessException } from '~/@systems/exceptions';
 import { NSOutbox } from '~/common/enums';
@@ -13,9 +14,21 @@ import {
   ProcessOutboxResponseDto,
   ProcessOutboxResultItemDto,
 } from './dto/process-outbox.dto';
+import {
+  calculateNextAttemptAt,
+  normalizeOutboxError,
+} from './domain/outbox-retry';
 import { ScadaDispatchService } from './scada-dispatch.service';
 
 const DEFAULT_BATCH_SIZE = 20;
+
+interface OutboxPolicy {
+  batchSize: number;
+  maxAttempts: number;
+  retryBaseMs: number;
+  retryMaxMs: number;
+  leaseMs: number;
+}
 
 @Injectable()
 export class OutboxPublisherService {
@@ -31,46 +44,71 @@ export class OutboxPublisherService {
 
   @Cron(CronExpression.EVERY_10_SECONDS)
   async handleCron(): Promise<void> {
-    await this.processPending(DEFAULT_BATCH_SIZE);
+    await this.processPending();
   }
 
   async processPending(
-    limit = DEFAULT_BATCH_SIZE,
+    requestedLimit?: number,
   ): Promise<ProcessOutboxResponseDto> {
     if (this.isRunning) {
       this.logger.debug('Outbox worker already running — skip');
-      return { processed: 0, sent: 0, failed: 0, items: [] };
+      return {
+        processed: 0,
+        sent: 0,
+        failed: 0,
+        retried: 0,
+        deadLettered: 0,
+        items: [],
+      };
     }
 
     this.isRunning = true;
     try {
-      const messages = await this.outboxMessageRepo.find({
-        where: { status: NSOutbox.EStatus.PENDING },
-        order: { createdDate: 'ASC' },
-        take: limit,
-      });
+      const policy = this.getPolicy();
+      const limit = requestedLimit ?? policy.batchSize;
+      const recovered = await this.outboxMessageRepo.deadLetterExpiredLeases(
+        policy.maxAttempts,
+        policy.leaseMs,
+      );
+      if (recovered > 0) {
+        this.logger.warn(
+          `Dead-lettered ${recovered} exhausted outbox worker lease(s)`,
+        );
+      }
+
+      const lockToken = randomUUID();
+      const messages = await this.outboxMessageRepo.claimAvailable(
+        limit,
+        policy.maxAttempts,
+        policy.leaseMs,
+        lockToken,
+      );
 
       const items: ProcessOutboxResultItemDto[] = [];
       let sent = 0;
-      let failed = 0;
+      let retried = 0;
+      let deadLettered = 0;
 
       for (const message of messages) {
-        const result = await this.processOne(message);
+        const result = await this.processOne(message, lockToken, policy);
         items.push(result);
         if (result.status === 'SENT') sent += 1;
-        else failed += 1;
+        if (result.status === 'RETRY') retried += 1;
+        if (result.status === 'DEAD_LETTER') deadLettered += 1;
       }
 
       if (items.length > 0) {
         this.logger.log(
-          `Outbox batch done: processed=${items.length} sent=${sent} failed=${failed}`,
+          `Outbox batch done: processed=${items.length} sent=${sent} retry=${retried} deadLetter=${deadLettered}`,
         );
       }
 
       return {
         processed: items.length,
         sent,
-        failed,
+        failed: retried + deadLettered,
+        retried,
+        deadLettered,
         items,
       };
     } finally {
@@ -80,15 +118,21 @@ export class OutboxPublisherService {
 
   private async processOne(
     message: OutboxMessageEntity,
+    lockToken: string,
+    policy: OutboxPolicy,
   ): Promise<ProcessOutboxResultItemDto> {
     try {
       await this.publish(message);
 
-      message.status = NSOutbox.EStatus.SENT;
-      message.attempts = (message.attempts ?? 0) + 1;
-      message.lastError = null;
-      message.processedAt = new Date();
-      await this.outboxMessageRepo.save(message);
+      const marked = await this.outboxMessageRepo.markSent(
+        message.id!,
+        lockToken,
+      );
+      if (!marked) {
+        throw new BusinessException(
+          `Outbox message "${message.id}" lost its worker lease after publishing`,
+        );
+      }
 
       return {
         id: message.id!,
@@ -97,24 +141,40 @@ export class OutboxPublisherService {
         status: 'SENT',
       };
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-
-      message.status = NSOutbox.EStatus.FAILED;
-      message.attempts = (message.attempts ?? 0) + 1;
-      message.lastError = errorMessage;
-      message.processedAt = new Date();
-      await this.outboxMessageRepo.save(message);
-
-      this.logger.error(
-        `Outbox message ${message.id} failed: ${errorMessage}`,
+      const errorMessage = normalizeOutboxError(error);
+      const deadLetter = message.attempts >= policy.maxAttempts;
+      const nextAttemptAt = deadLetter
+        ? null
+        : calculateNextAttemptAt(
+            message.attempts,
+            policy.retryBaseMs,
+            policy.retryMaxMs,
+          );
+      const marked = await this.outboxMessageRepo.markFailed(
+        message.id!,
+        lockToken,
+        errorMessage,
+        nextAttemptAt,
+        deadLetter,
       );
+
+      if (marked) {
+        this.logger.error(
+          `Outbox message ${message.id} ${
+            deadLetter ? 'dead-lettered' : `scheduled for ${nextAttemptAt!.toISOString()}`
+          }: ${errorMessage}`,
+        );
+      } else {
+        this.logger.warn(
+          `Outbox message ${message.id} failure was not saved because its worker lease changed`,
+        );
+      }
 
       return {
         id: message.id!,
         eventType: String(message.eventType),
         aggregateId: message.aggregateId,
-        status: 'FAILED',
+        status: deadLetter ? 'DEAD_LETTER' : 'RETRY',
         error: errorMessage,
       };
     }
@@ -160,5 +220,27 @@ export class OutboxPublisherService {
     this.logger.log(
       `[OUTBOX→RMQ] queue=${RABBITMQ_QUEUE_PRODUCTION_EVENTS} outboxId=${message.id} aggregateId=${message.aggregateId}`,
     );
+  }
+
+  private getPolicy(): OutboxPolicy {
+    const {
+      OUTBOX_BATCH_SIZE,
+      OUTBOX_MAX_ATTEMPTS,
+      OUTBOX_RETRY_BASE_MS,
+      OUTBOX_RETRY_MAX_MS,
+      OUTBOX_LEASE_MS,
+    } = configEnv();
+
+    return {
+      batchSize: this.positive(OUTBOX_BATCH_SIZE, DEFAULT_BATCH_SIZE),
+      maxAttempts: this.positive(OUTBOX_MAX_ATTEMPTS, 8),
+      retryBaseMs: this.positive(OUTBOX_RETRY_BASE_MS, 5000),
+      retryMaxMs: this.positive(OUTBOX_RETRY_MAX_MS, 900000),
+      leaseMs: this.positive(OUTBOX_LEASE_MS, 60000),
+    };
+  }
+
+  private positive(value: number, fallback: number): number {
+    return Number.isFinite(value) && value > 0 ? value : fallback;
   }
 }

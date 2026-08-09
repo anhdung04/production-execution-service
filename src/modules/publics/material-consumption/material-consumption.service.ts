@@ -1,10 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
-import { In } from 'typeorm';
 import { BusinessException } from '~/@systems/exceptions';
-import { NSProduction } from '~/common/enums';
+import { NSAudit, NSProduction } from '~/common/enums';
 import {
+  EIdempotencyOperation,
+  hashIdempotencyPayload,
+  IDEMPOTENCY_SOURCE_SCADA,
+} from '~/common/helpers';
+import {
+  AuditEventRepo,
   BatchRepo,
+  IdempotencyRequestRepo,
   MaterialTransactionRepo,
   OrderMaterialRepo,
   ProductionOrderRepo,
@@ -35,25 +41,34 @@ export class MaterialConsumptionService {
     private readonly orderMaterialRepo: OrderMaterialRepo,
     @InjectRepo(MaterialTransactionRepo)
     private readonly materialTransactionRepo: MaterialTransactionRepo,
+    @InjectRepo(IdempotencyRequestRepo)
+    private readonly idempotencyRequestRepo: IdempotencyRequestRepo,
+    @InjectRepo(AuditEventRepo)
+    private readonly auditEventRepo: AuditEventRepo,
   ) {}
 
   @DefTransaction()
   async accept(
     dto: AcceptMaterialConsumptionDto,
   ): Promise<AcceptMaterialConsumptionResponseDto> {
-    const existing = await this.materialTransactionRepo.find({
-      where: { externalId: dto.externalId },
-      order: { createdDate: 'ASC' },
-    });
-    if (existing.length > 0) {
-      return this.buildIdempotentResponse(dto, existing);
-    }
-
     assertUniqueItemCodes(dto.lines.map((l) => l.itemCode));
 
-    const order = await this.productionOrderRepo.findOne({
-      where: { orderNo: dto.orderNo },
-    });
+    const reservation =
+      await this.idempotencyRequestRepo.reserve<AcceptMaterialConsumptionResponseDto>(
+        {
+          sourceSystem: IDEMPOTENCY_SOURCE_SCADA,
+          operation: EIdempotencyOperation.MATERIAL_CONSUMPTION,
+          externalId: dto.externalId,
+          requestHash: this.hashRequest(dto),
+        },
+      );
+    if ('response' in reservation) {
+      return { ...reservation.response, duplicate: true };
+    }
+
+    const order = await this.productionOrderRepo.findForUpdateByOrderNo(
+      dto.orderNo,
+    );
     if (!order) {
       throw new BusinessException(
         `Production order "${dto.orderNo}" not found`,
@@ -61,12 +76,10 @@ export class MaterialConsumptionService {
     }
     assertOrderCanConsume(order.status);
 
-    const batch = await this.batchRepo.findOne({
-      where: {
-        productionOrderId: order.id!,
-        batchNumber: dto.batchNumber,
-      },
-    });
+    const batch = await this.batchRepo.findForUpdate(
+      order.id!,
+      dto.batchNumber,
+    );
     if (!batch) {
       throw new BusinessException(
         `Batch "${dto.batchNumber}" not found on order "${dto.orderNo}"`,
@@ -74,9 +87,9 @@ export class MaterialConsumptionService {
     }
     assertBatchCanConsume(batch.status);
 
-    const materials = await this.orderMaterialRepo.find({
-      where: { productionOrderId: order.id! },
-    });
+    const materials = await this.orderMaterialRepo.findForUpdateByOrder(
+      order.id!,
+    );
 
     const consumedAt = new Date(dto.consumedAt);
     const lineResults: MaterialConsumptionLineResultDto[] = [];
@@ -96,7 +109,7 @@ export class MaterialConsumptionService {
         line.uom,
       );
 
-      const newActualQty = addActualQty(material.actualQty, line.qty);
+      addActualQty(material.actualQty, line.qty);
 
       const txn = await this.materialTransactionRepo.save({
         productionOrderId: order.id!,
@@ -113,9 +126,12 @@ export class MaterialConsumptionService {
         operatorId: dto.operatorId ?? null,
       });
 
+      const newActualQty = await this.orderMaterialRepo.incrementActualQty(
+        material.id,
+        line.qty,
+      );
       const materialEntity = materials.find((m) => m.id === material.id)!;
       materialEntity.actualQty = newActualQty;
-      await this.orderMaterialRepo.save(materialEntity);
 
       lineResults.push({
         transactionId: txn.id!,
@@ -139,7 +155,7 @@ export class MaterialConsumptionService {
       await this.batchRepo.save(batch);
     }
 
-    return {
+    const response: AcceptMaterialConsumptionResponseDto = {
       accepted: true,
       duplicate: false,
       productionOrderId: order.id!,
@@ -151,59 +167,40 @@ export class MaterialConsumptionService {
       externalId: dto.externalId,
       lines: lineResults,
     };
+
+    await this.idempotencyRequestRepo.complete(reservation.id, response);
+    await this.auditEventRepo.record({
+      action: NSAudit.EAction.MATERIAL_CONSUMED,
+      subjectType: 'BATCH',
+      subjectId: batch.id!,
+      externalId: dto.externalId,
+      metadata: {
+        productionOrderId: order.id!,
+        orderNo: order.orderNo,
+        batchNumber: batch.batchNumber,
+        operatorId: dto.operatorId ?? null,
+        lineCount: lineResults.length,
+        transactionIds: lineResults.map((line) => line.transactionId),
+      },
+    });
+    return response;
   }
 
-  private async buildIdempotentResponse(
-    dto: AcceptMaterialConsumptionDto,
-    existingTxns: Array<{
-      id?: string;
-      productionOrderId: string;
-      batchId: string;
-      orderMaterialId: string;
-      itemCode: string;
-      qty: number;
-      uom: string;
-    }>,
-  ): Promise<AcceptMaterialConsumptionResponseDto> {
-    const first = existingTxns[0];
-    const order = await this.productionOrderRepo.findOne({
-      where: { id: first.productionOrderId },
+  private hashRequest(dto: AcceptMaterialConsumptionDto): string {
+    return hashIdempotencyPayload({
+      version: 1,
+      orderNo: dto.orderNo,
+      batchNumber: dto.batchNumber,
+      consumedAt: new Date(dto.consumedAt).toISOString(),
+      operatorId: dto.operatorId ?? null,
+      lines: [...dto.lines]
+        .sort((a, b) => a.itemCode.localeCompare(b.itemCode))
+        .map((line) => ({
+          itemCode: line.itemCode,
+          qty: Number(line.qty),
+          uom: line.uom,
+          lotNumber: line.lotNumber ?? null,
+        })),
     });
-    const batch = await this.batchRepo.findOne({
-      where: { id: first.batchId },
-    });
-    if (!order || !batch) {
-      throw new BusinessException(
-        `Idempotent replay failed for externalId "${dto.externalId}"`,
-      );
-    }
-
-    const materialIds = [...new Set(existingTxns.map((t) => t.orderMaterialId))];
-    const materials = await this.orderMaterialRepo.find({
-      where: { id: In(materialIds) },
-    });
-    const actualById = new Map(
-      materials.map((m) => [m.id!, Number(m.actualQty)]),
-    );
-
-    return {
-      accepted: true,
-      duplicate: true,
-      productionOrderId: order.id!,
-      orderNo: order.orderNo,
-      orderStatus: order.status,
-      batchId: batch.id!,
-      batchNumber: batch.batchNumber,
-      batchStatus: batch.status,
-      externalId: dto.externalId,
-      lines: existingTxns.map((t) => ({
-        transactionId: t.id!,
-        itemCode: t.itemCode,
-        qty: Number(t.qty),
-        uom: t.uom,
-        orderMaterialId: t.orderMaterialId,
-        actualQty: actualById.get(t.orderMaterialId) ?? 0,
-      })),
-    };
   }
 }

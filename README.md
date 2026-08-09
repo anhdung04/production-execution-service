@@ -140,8 +140,28 @@ DB_PRIMARY_PASSWORD=password
 DB_PRIMARY_DATABASE=mydb
 DB_PRIMARY_SYNCHRONIZE=true
 
+# Authentication / integration security
+JWT_SECRET=replace-with-a-long-random-secret
+JWT_EXPIRY=15m
+ERP_API_TOKEN=replace-with-a-dedicated-erp-token
+SCADA_WEBHOOK_SECRET=replace-with-a-dedicated-hmac-secret
+SCADA_WEBHOOK_MAX_SKEW_MS=300000
+
 # Redis (để trống = dùng memory cache thuần)
 REDIS_URL=redis://localhost:6379
+
+# RabbitMQ / transactional outbox
+RABBITMQ_URL=amqp://guest:guest@localhost:5672
+RABBITMQ_QUEUE_PRODUCTION_EVENTS=mes.production.events
+OUTBOX_BATCH_SIZE=20
+OUTBOX_MAX_ATTEMPTS=8
+OUTBOX_RETRY_BASE_MS=5000
+OUTBOX_RETRY_MAX_MS=900000
+OUTBOX_LEASE_MS=60000
+
+# Client JWT scopes: outbox:read, outbox:manage, mock-scada:manage
+# ERP header: x-erp-token
+# SCADA HMAC: SHA256("<unix-seconds>.<raw-json-body>")
 
 # AWS S3
 AWS_S3_ACCESS_KEY_ID=...
@@ -177,6 +197,13 @@ SWAGGER_TITLE=My Service API
 SWAGGER_DESCRIPTION=API documentation
 SWAGGER_VERSION=1.0
 ```
+
+Client APIs require a signed bearer JWT with a non-empty `sub`. ERP APIs use
+the dedicated `x-erp-token`. SCADA signs the exact raw JSON bytes using
+HMAC-SHA256 over `<x-scada-timestamp>.<raw-body>` and sends the hex digest in
+`x-scada-signature`. The server returns `x-correlation-id` on every response
+and persists release, manual outbox retry, material consumption, and batch
+completion events in `audit_event`.
 
 ---
 
