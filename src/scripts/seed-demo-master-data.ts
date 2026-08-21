@@ -143,6 +143,10 @@ async function seed() {
     }
 
     logger.log('Demo master data seed completed');
+    logger.log(
+      'S13 tip: create inventory lots via POST /api/client/inventory-lots ' +
+        '(scopes material:manage) for RM-FLOUR / RM-WATER before allocate/issue.',
+    );
   } finally {
     await app.close();
   }

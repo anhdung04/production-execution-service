@@ -251,6 +251,54 @@ the ERP token, and Mock SCADA management requires `mock-scada:manage`.
 Database migrations for the S12 snapshot tables and columns remain deliberately
 deferred; deployments must add them before disabling schema synchronization.
 
+### S13 material preparation (warehouse prep)
+
+Prep sits between the PO plan snapshot and SCADA consumption:
+
+```text
+order_material.planQty
+  → MaterialRequest (DRAFT→SUBMITTED→APPROVED→CLOSED, CANCELLED)
+  → MaterialAllocation (RESERVED→ISSUED/CANCELLED; return reduces issued)
+  → InventoryLot on-hand/reserved
+  → SCADA WIP_ISSUE consumption (actualQty) gated by net issued
+```
+
+Prep issue/return does **not** write `material_transaction`. SCADA consumption
+still posts `WIP_ISSUE` to the ERP ledger (S8). Prep is MES warehouse control
+only: reserve lots, issue to the floor, and gate consumption by
+`issuedQty - returnedQty`.
+
+Client APIs (scopes `material:read` / `material:manage`):
+
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/api/client/inventory-lots` | Create lot |
+| GET | `/api/client/inventory-lots` | Filter `itemCode`, `lotNumber`, `isActive` |
+| POST | `/api/client/material-requests/from-order/:orderId` | DRAFT for remaining ING plan qty |
+| GET | `/api/client/material-requests?productionOrderId=` | List by PO |
+| GET | `/api/client/material-requests/:id` | Detail + lines + allocations |
+| POST | `/api/client/material-requests/:id/submit` | DRAFT → SUBMITTED |
+| POST | `/api/client/material-requests/:id/approve` | SUBMITTED → APPROVED |
+| POST | `/api/client/material-requests/:id/cancel` | DRAFT\|SUBMITTED → CANCELLED |
+| POST | `/api/client/material-requests/:id/allocate` | Body `{ lines: [{ requestLineId, inventoryLotId, qty }] }` |
+| POST | `/api/client/material-requests/:id/issue` | Body `{ allocationIds? }` (omit = all RESERVED) |
+| POST | `/api/client/material-requests/:id/return` | Body `{ allocationId, qty }` |
+| POST | `/api/client/material-requests/:id/close` | APPROVED → CLOSED when no RESERVED left |
+
+When any non-cancelled material request exists for the order, SCADA consumption
+is rejected if it would exceed net issued remaining on that order material.
+Orders with no prep requests (or only cancelled ones) keep the previous S8
+behavior (no issued gate).
+
+Database migrations for S13 tables/columns (`inventory_lot`, `material_request`,
+`material_request_line`, `material_allocation`, and rollup qty columns on
+`order_material`) remain deferred with S11/S12; use schema sync in
+development or add migrations before production.
+
+Demo seed can create inventory lots via the API after items exist, for example
+lots for `RM-FLOUR` / `RM-WATER`. The seed script documents this; optional
+lot seeding may be added later.
+
 ---
 
 ## 4. Global Services (ShareModule)

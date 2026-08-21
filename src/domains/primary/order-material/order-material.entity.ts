@@ -94,6 +94,22 @@ export class OrderMaterialEntity extends PrimaryBaseEntity {
   @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
   actualQty: number;
 
+  @ApiProperty({ example: 0, default: 0 })
+  @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
+  requestedQty: number;
+
+  @ApiProperty({ example: 0, default: 0 })
+  @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
+  allocatedQty: number;
+
+  @ApiProperty({ example: 0, default: 0 })
+  @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
+  issuedQty: number;
+
+  @ApiProperty({ example: 0, default: 0 })
+  @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
+  returnedQty: number;
+
   @ApiProperty({ example: 'G' })
   @Column({ type: 'varchar', length: 32 })
   uom: string;

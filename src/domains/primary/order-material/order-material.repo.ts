@@ -3,6 +3,13 @@ import { BusinessException } from '~/@systems/exceptions';
 import { PrimaryRepo } from '../primary-base.repo';
 import { OrderMaterialEntity } from './order-material.entity';
 
+export interface OrderMaterialQtyDelta {
+  requestedQty?: number;
+  allocatedQty?: number;
+  issuedQty?: number;
+  returnedQty?: number;
+}
+
 @DefEntityRepository(OrderMaterialEntity)
 export class OrderMaterialRepo extends PrimaryRepo<OrderMaterialEntity> {
   findForUpdateByOrder(
@@ -13,6 +20,24 @@ export class OrderMaterialRepo extends PrimaryRepo<OrderMaterialEntity> {
       .where('material.productionOrderId = :productionOrderId', {
         productionOrderId,
       })
+      .orderBy('material.id', 'ASC')
+      .getMany();
+  }
+
+  findForUpdateById(id: string): Promise<OrderMaterialEntity | null> {
+    return this.createQueryBuilder('material')
+      .setLock('pessimistic_write')
+      .where('material.id = :id', { id })
+      .getOne();
+  }
+
+  findForUpdateByIds(ids: string[]): Promise<OrderMaterialEntity[]> {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.createQueryBuilder('material')
+      .setLock('pessimistic_write')
+      .where('material.id IN (:...ids)', { ids })
       .orderBy('material.id', 'ASC')
       .getMany();
   }
@@ -33,5 +58,52 @@ export class OrderMaterialRepo extends PrimaryRepo<OrderMaterialEntity> {
       throw new BusinessException(`Order material "${id}" not found`);
     }
     return Number(updated.actualQty);
+  }
+
+  async applyQtyDelta(
+    id: string,
+    delta: OrderMaterialQtyDelta,
+  ): Promise<OrderMaterialEntity> {
+    const sets: Record<string, () => string> = {};
+    const params: Record<string, number | string> = { id };
+
+    if (delta.requestedQty !== undefined) {
+      sets.requestedQty = () => '"requestedQty" + :requestedQtyDelta';
+      params.requestedQtyDelta = delta.requestedQty;
+    }
+    if (delta.allocatedQty !== undefined) {
+      sets.allocatedQty = () => '"allocatedQty" + :allocatedQtyDelta';
+      params.allocatedQtyDelta = delta.allocatedQty;
+    }
+    if (delta.issuedQty !== undefined) {
+      sets.issuedQty = () => '"issuedQty" + :issuedQtyDelta';
+      params.issuedQtyDelta = delta.issuedQty;
+    }
+    if (delta.returnedQty !== undefined) {
+      sets.returnedQty = () => '"returnedQty" + :returnedQtyDelta';
+      params.returnedQtyDelta = delta.returnedQty;
+    }
+
+    if (Object.keys(sets).length === 0) {
+      const current = await this.findOne({ where: { id } });
+      if (!current) {
+        throw new BusinessException(`Order material "${id}" not found`);
+      }
+      return current;
+    }
+
+    const result = await this.createQueryBuilder()
+      .update(OrderMaterialEntity)
+      .set(sets)
+      .where('id = :id', { id })
+      .setParameters(params)
+      .returning('*')
+      .execute();
+
+    const updated = (result.raw as OrderMaterialEntity[])[0];
+    if (!updated) {
+      throw new BusinessException(`Order material "${id}" not found`);
+    }
+    return updated;
   }
 }

@@ -11,6 +11,7 @@ import {
   AuditEventRepo,
   BatchRepo,
   IdempotencyRequestRepo,
+  MaterialRequestRepo,
   MaterialTransactionRepo,
   OrderMaterialRepo,
   ProductionOrderRepo,
@@ -18,6 +19,7 @@ import {
 import {
   addActualQty,
   assertBatchCanConsume,
+  assertConsumptionAgainstPrep,
   assertOrderCanConsume,
   assertUniqueItemCodes,
   nextBatchStatusAfterConsume,
@@ -39,6 +41,8 @@ export class MaterialConsumptionService {
     private readonly batchRepo: BatchRepo,
     @InjectRepo(OrderMaterialRepo)
     private readonly orderMaterialRepo: OrderMaterialRepo,
+    @InjectRepo(MaterialRequestRepo)
+    private readonly materialRequestRepo: MaterialRequestRepo,
     @InjectRepo(MaterialTransactionRepo)
     private readonly materialTransactionRepo: MaterialTransactionRepo,
     @InjectRepo(IdempotencyRequestRepo)
@@ -90,6 +94,8 @@ export class MaterialConsumptionService {
     const materials = await this.orderMaterialRepo.findForUpdateByOrder(
       order.id!,
     );
+    const hasActiveMaterialPrep =
+      await this.materialRequestRepo.hasActivePrepForOrder(order.id!);
 
     const consumedAt = new Date(dto.consumedAt);
     const lineResults: MaterialConsumptionLineResultDto[] = [];
@@ -103,12 +109,19 @@ export class MaterialConsumptionService {
           lineType: m.lineType,
           planQty: Number(m.planQty),
           actualQty: Number(m.actualQty),
+          issuedQty: Number(m.issuedQty),
+          returnedQty: Number(m.returnedQty),
           uom: m.uom,
         })),
         line.itemCode,
         line.uom,
       );
 
+      assertConsumptionAgainstPrep(
+        hasActiveMaterialPrep,
+        material,
+        line.qty,
+      );
       addActualQty(material.actualQty, line.qty);
 
       const txn = await this.materialTransactionRepo.save({

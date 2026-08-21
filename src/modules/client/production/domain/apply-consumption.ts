@@ -1,5 +1,6 @@
 import { BusinessException } from '~/@systems/exceptions';
 import { NSProduction } from '~/common/enums';
+import { assertConsumeWithinIssued } from '~/modules/client/material-prep/domain/material-prep';
 
 const CONSUMABLE_ORDER_STATUSES: NSProduction.EOrderStatus[] = [
   NSProduction.EOrderStatus.RELEASED,
@@ -38,6 +39,8 @@ export interface ConsumableMaterialLine {
   lineType: NSProduction.ELineType;
   planQty: number;
   actualQty: number;
+  issuedQty?: number;
+  returnedQty?: number;
   uom: string;
 }
 
@@ -72,6 +75,29 @@ export function addActualQty(
     throw new BusinessException('Consumption qty must be > 0');
   }
   return Number(currentActualQty) + Number(consumeQty);
+}
+
+/**
+ * When the order has active (non-cancelled) material prep requests,
+ * SCADA consumption must stay within net issued qty.
+ */
+export function assertConsumptionAgainstPrep(
+  hasActiveMaterialPrep: boolean,
+  material: Pick<
+    ConsumableMaterialLine,
+    'issuedQty' | 'returnedQty' | 'actualQty'
+  >,
+  consumeQty: number,
+): void {
+  if (!hasActiveMaterialPrep) {
+    return;
+  }
+  assertConsumeWithinIssued(
+    Number(material.issuedQty ?? 0),
+    Number(material.returnedQty ?? 0),
+    Number(material.actualQty),
+    consumeQty,
+  );
 }
 
 export function assertUniqueItemCodes(itemCodes: string[]): void {
