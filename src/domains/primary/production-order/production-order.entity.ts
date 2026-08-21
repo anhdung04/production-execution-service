@@ -14,6 +14,8 @@ import { FactoryEntity } from '../factory/factory.entity';
 import { ItemEntity } from '../item/item.entity';
 import { OrderMaterialEntity } from '../order-material/order-material.entity';
 import { ProductionLineEntity } from '../production-line/production-line.entity';
+import { ProductionOrderOperationEntity } from '../production-order-operation/production-order-operation.entity';
+import { ProductionOrderResourceEntity } from '../production-order-resource/production-order-resource.entity';
 import { RecipeEntity } from '../recipe/recipe.entity';
 import { ShiftEntity } from '../shift/shift.entity';
 import { SiteEntity } from '../site/site.entity';
@@ -56,6 +58,11 @@ export class ProductionOrderEntity extends PrimaryBaseEntity {
   @JoinColumn({ name: 'recipeId' })
   recipe?: RecipeEntity;
 
+  @ApiProperty()
+  @Index()
+  @Column({ type: 'uuid' })
+  recipeHeaderId: string;
+
   @ApiProperty({ example: 'RCP-BREAD' })
   @Column({ type: 'varchar', length: 64 })
   recipeCode: string;
@@ -63,6 +70,10 @@ export class ProductionOrderEntity extends PrimaryBaseEntity {
   @ApiProperty({ example: 1 })
   @Column({ type: 'int' })
   recipeVersion: number;
+
+  @ApiProperty()
+  @Column({ type: 'varchar', length: 64 })
+  recipeContentHash: string;
 
   @ApiProperty({ example: 100 })
   @Column({ type: 'decimal', precision: 18, scale: 6 })
@@ -178,6 +189,18 @@ export class ProductionOrderEntity extends PrimaryBaseEntity {
 
   @OneToMany(() => OrderMaterialEntity, (material) => material.productionOrder)
   materials?: OrderMaterialEntity[];
+
+  @OneToMany(
+    () => ProductionOrderOperationEntity,
+    (operation) => operation.productionOrder,
+  )
+  operations?: ProductionOrderOperationEntity[];
+
+  @OneToMany(
+    () => ProductionOrderResourceEntity,
+    (resource) => resource.productionOrder,
+  )
+  resources?: ProductionOrderResourceEntity[];
 
   @OneToMany(() => BatchEntity, (batch) => batch.productionOrder)
   batches?: BatchEntity[];

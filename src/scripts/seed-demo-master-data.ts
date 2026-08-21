@@ -9,6 +9,7 @@ import { setupTransactionContext } from 'ape-nestjs-typeorm3-kit';
 import { AppModule } from '~/app.module';
 import { NSItem, NSRecipe } from '~/common/enums';
 import { RecipeRepo } from '~/domains/primary';
+import { RecipeService } from '~/modules/client/catalog/recipe.service';
 import { ErpItemService } from '~/modules/publics/erp/erp-item.service';
 import { ErpRecipeService } from '~/modules/publics/erp/erp-recipe.service';
 
@@ -23,6 +24,7 @@ async function seed() {
   try {
     const erpItemService = app.get(ErpItemService);
     const erpRecipeService = app.get(ErpRecipeService);
+    const recipeService = app.get(RecipeService);
     const recipeRepo = app.get(RecipeRepo);
 
     const itemResult = await erpItemService.pushItems({
@@ -80,19 +82,27 @@ async function seed() {
     );
 
     const existingRecipe = await recipeRepo.findOne({
-      where: { code: 'RCP-BREAD', version: 1 },
+      where: { code: 'RCP-BREAD', versionNo: 1 },
     });
 
     if (existingRecipe) {
       logger.log(
         `Recipe RCP-BREAD v1 already exists (id=${existingRecipe.id}) — skip`,
       );
+      if (existingRecipe.status === NSRecipe.EStatus.DRAFT) {
+        await recipeService.approve(existingRecipe.id!);
+        await recipeService.activate(existingRecipe.id!);
+        logger.log('Recipe RCP-BREAD v1 approved and activated');
+      } else if (existingRecipe.status === NSRecipe.EStatus.APPROVED) {
+        await recipeService.activate(existingRecipe.id!);
+        logger.log('Recipe RCP-BREAD v1 activated');
+      }
     } else {
       const recipeResult = await erpRecipeService.pushRecipe({
         code: 'RCP-BREAD',
         name: 'Bread Recipe',
         version: 1,
-        status: NSRecipe.EStatus.ACTIVE,
+        status: NSRecipe.EStatus.DRAFT,
         outputItemCode: 'FG-BREAD',
         outputQty: 1,
         outputUom: 'PCS',
@@ -127,6 +137,9 @@ async function seed() {
       logger.log(
         `Recipe created: ${recipeResult.code} v${recipeResult.version} (${recipeResult.id})`,
       );
+      await recipeService.approve(recipeResult.id);
+      await recipeService.activate(recipeResult.id);
+      logger.log('Recipe RCP-BREAD v1 approved and activated');
     }
 
     logger.log('Demo master data seed completed');

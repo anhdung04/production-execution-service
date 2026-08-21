@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   Column,
   Entity,
@@ -9,6 +9,7 @@ import {
 import { NSProduction } from '~/common/enums';
 import { PrimaryBaseEntity } from '~/domains/primary/primary-base.entity';
 import { ItemEntity } from '../item/item.entity';
+import { ProductionOrderOperationEntity } from '../production-order-operation/production-order-operation.entity';
 import { ProductionOrderEntity } from '../production-order/production-order.entity';
 
 @Entity('order_material')
@@ -24,6 +25,45 @@ export class OrderMaterialEntity extends PrimaryBaseEntity {
   })
   @JoinColumn({ name: 'productionOrderId' })
   productionOrder?: ProductionOrderEntity;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  productionOrderOperationId?: string | null;
+
+  @ManyToOne(
+    () => ProductionOrderOperationEntity,
+    (operation) => operation.materials,
+    { nullable: true, onDelete: 'CASCADE' },
+  )
+  @JoinColumn({ name: 'productionOrderOperationId' })
+  productionOrderOperation?: ProductionOrderOperationEntity | null;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  sourceRecipeOperationMaterialId?: string | null;
+
+  @ApiPropertyOptional()
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  sourceRecipeOutputId?: string | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  operationCode?: string | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'int', nullable: true })
+  operationSequenceNo?: number | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'int', nullable: true })
+  sourceLineNo?: number | null;
+
+  @ApiProperty({ default: 0 })
+  @Column({ type: 'decimal', precision: 8, scale: 4, default: 0 })
+  scrapPercent: number;
 
   @ApiProperty()
   @Index()

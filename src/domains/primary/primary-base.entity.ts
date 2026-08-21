@@ -38,5 +38,5 @@ export class PrimaryBaseEntity {
 
   @Exclude()
   @VersionColumn({ default: 0 })
-  version?: number;
+  lockVersion?: number;
 }

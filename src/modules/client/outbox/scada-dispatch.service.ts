@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { BusinessException } from '~/@systems/exceptions';
-import { NSProduction } from '~/common/enums';
+import { NSProduction, NSRecipe } from '~/common/enums';
 import { BatchRepo, ProductionOrderRepo } from '~/domains/primary';
 import { MockScadaReceiveOrderDto } from '~/modules/publics/mock-scada/dto/mock-scada.dto';
 import { MockScadaService } from '~/modules/publics/mock-scada/mock-scada.service';
@@ -53,6 +53,9 @@ export class ScadaDispatchService {
       orderId,
       orderNo,
       itemId: String(payload.itemId ?? ''),
+      recipeHeaderId: String(payload.recipeHeaderId ?? ''),
+      recipeVersionId: String(payload.recipeVersionId ?? ''),
+      recipeContentHash: String(payload.recipeContentHash ?? ''),
       recipeCode: String(payload.recipeCode ?? ''),
       recipeVersion: Number(payload.recipeVersion ?? 0),
       plannedQty: Number(payload.plannedQty ?? 0),
@@ -82,8 +85,74 @@ export class ScadaDispatchService {
             };
           })
         : undefined,
+      operations: Array.isArray(payload.operations)
+        ? payload.operations.map((operation) => {
+            const value = operation as Record<string, unknown>;
+            return {
+              sequenceNo: Number(value.sequenceNo ?? 0),
+              operationCode: String(value.operationCode ?? ''),
+              name: String(value.name ?? ''),
+              workCenterId:
+                (value.workCenterId as string | null | undefined) ?? null,
+              workCenterCode:
+                (value.workCenterCode as string | null | undefined) ?? null,
+              plannedSetupMinutes: Number(value.plannedSetupMinutes ?? 0),
+              plannedRunMinutes: Number(value.plannedRunMinutes ?? 0),
+              materials: this.mapMaterials(value.materials),
+              resources: this.mapResources(value.resources),
+              outputs: this.mapMaterials(value.outputs),
+            };
+          })
+        : [],
       releasedAt: String(payload.releasedAt ?? new Date().toISOString()),
     };
+  }
+
+  private mapMaterials(value: unknown) {
+    return Array.isArray(value)
+      ? value.map((material) => {
+          const line = material as Record<string, unknown>;
+          return {
+            lineNo: Number(line.lineNo ?? 0),
+            sourceLineNo:
+              line.sourceLineNo === null || line.sourceLineNo === undefined
+                ? null
+                : Number(line.sourceLineNo),
+            itemId: String(line.itemId ?? ''),
+            itemCode: String(line.itemCode ?? ''),
+            itemName: String(line.itemName ?? ''),
+            lineType: String(
+              line.lineType ?? NSProduction.ELineType.ING,
+            ) as NSProduction.ELineType,
+            planQty: Number(line.planQty ?? 0),
+            actualQty: Number(line.actualQty ?? 0),
+            uom: String(line.uom ?? ''),
+            scrapPercent: Number(line.scrapPercent ?? 0),
+          };
+        })
+      : [];
+  }
+
+  private mapResources(value: unknown) {
+    return Array.isArray(value)
+      ? value.map((resource) => {
+          const line = resource as Record<string, unknown>;
+          return {
+            lineNo: Number(line.lineNo ?? 0),
+            resourceId: String(line.resourceId ?? ''),
+            resourceCode: String(line.resourceCode ?? ''),
+            resourceName: String(line.resourceName ?? ''),
+            resourceType: String(
+              line.resourceType ?? NSRecipe.EResourceType.MACHINE,
+            ) as NSRecipe.EResourceType,
+            planQty: Number(line.planQty ?? 0),
+            actualQty: Number(line.actualQty ?? 0),
+            uom: String(line.uom ?? ''),
+            plannedSetupMinutes: Number(line.plannedSetupMinutes ?? 0),
+            plannedRunMinutes: Number(line.plannedRunMinutes ?? 0),
+          };
+        })
+      : [];
   }
 
   @DefTransaction()

@@ -2,6 +2,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
   IsDateString,
+  IsEnum,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
@@ -10,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { NSProduction, NSRecipe } from '~/common/enums';
 
 export class MockScadaBatchDto {
   @ApiProperty()
@@ -38,6 +41,120 @@ export class MockScadaBatchDto {
   shiftCode: string;
 }
 
+export class MockScadaMaterialDto {
+  @IsInt()
+  lineNo: number;
+
+  @IsOptional()
+  @IsInt()
+  sourceLineNo?: number | null;
+
+  @IsUUID()
+  itemId: string;
+
+  @IsString()
+  itemCode: string;
+
+  @IsString()
+  itemName: string;
+
+  @IsEnum(NSProduction.ELineType)
+  lineType: NSProduction.ELineType;
+
+  @IsNumber()
+  @Min(0)
+  planQty: number;
+
+  @IsNumber()
+  @Min(0)
+  actualQty: number;
+
+  @IsString()
+  uom: string;
+
+  @IsNumber()
+  @Min(0)
+  scrapPercent: number;
+}
+
+export class MockScadaResourceDto {
+  @IsInt()
+  lineNo: number;
+
+  @IsUUID()
+  resourceId: string;
+
+  @IsString()
+  resourceCode: string;
+
+  @IsString()
+  resourceName: string;
+
+  @IsEnum(NSRecipe.EResourceType)
+  resourceType: NSRecipe.EResourceType;
+
+  @IsNumber()
+  @Min(0)
+  planQty: number;
+
+  @IsNumber()
+  @Min(0)
+  actualQty: number;
+
+  @IsString()
+  uom: string;
+
+  @IsNumber()
+  @Min(0)
+  plannedSetupMinutes: number;
+
+  @IsNumber()
+  @Min(0)
+  plannedRunMinutes: number;
+}
+
+export class MockScadaOperationDto {
+  @IsInt()
+  sequenceNo: number;
+
+  @IsString()
+  operationCode: string;
+
+  @IsString()
+  name: string;
+
+  @IsOptional()
+  @IsUUID()
+  workCenterId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  workCenterCode?: string | null;
+
+  @IsNumber()
+  @Min(0)
+  plannedSetupMinutes: number;
+
+  @IsNumber()
+  @Min(0)
+  plannedRunMinutes: number;
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MockScadaMaterialDto)
+  materials: MockScadaMaterialDto[];
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MockScadaResourceDto)
+  resources: MockScadaResourceDto[];
+
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MockScadaMaterialDto)
+  outputs: MockScadaMaterialDto[];
+}
+
 export class MockScadaReceiveOrderDto {
   @ApiProperty({ example: 'ProductionOrderReleased' })
   @IsString()
@@ -54,6 +171,18 @@ export class MockScadaReceiveOrderDto {
   @ApiProperty()
   @IsUUID()
   itemId: string;
+
+  @ApiProperty()
+  @IsUUID()
+  recipeHeaderId: string;
+
+  @ApiProperty()
+  @IsUUID()
+  recipeVersionId: string;
+
+  @ApiProperty()
+  @IsString()
+  recipeContentHash: string;
 
   @ApiProperty({ example: 'RCP-BREAD' })
   @IsString()
@@ -120,6 +249,12 @@ export class MockScadaReceiveOrderDto {
   @Type(() => MockScadaBatchDto)
   batches?: MockScadaBatchDto[];
 
+  @ApiProperty({ type: [MockScadaOperationDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => MockScadaOperationDto)
+  operations: MockScadaOperationDto[];
+
   @ApiProperty({ example: '2026-08-01T10:00:00.000Z' })
   @IsString()
   releasedAt: string;
@@ -150,6 +285,15 @@ export class MockScadaReceivedOrderDto {
   orderNo: string;
 
   @ApiProperty()
+  recipeHeaderId: string;
+
+  @ApiProperty()
+  recipeVersionId: string;
+
+  @ApiProperty()
+  recipeContentHash: string;
+
+  @ApiProperty()
   lineCode: string | null;
 
   @ApiPropertyOptional()
@@ -178,6 +322,9 @@ export class MockScadaReceivedOrderDto {
 
   @ApiPropertyOptional({ type: [MockScadaBatchDto] })
   batches?: MockScadaBatchDto[];
+
+  @ApiProperty({ type: [MockScadaOperationDto] })
+  operations: MockScadaOperationDto[];
 
   @ApiProperty()
   releasedAt: string;

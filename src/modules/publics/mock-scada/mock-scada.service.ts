@@ -45,6 +45,9 @@ export class MockScadaService {
       .map(({ payload, receivedAt }) => ({
         orderId: payload.orderId,
         orderNo: payload.orderNo,
+        recipeHeaderId: payload.recipeHeaderId,
+        recipeVersionId: payload.recipeVersionId,
+        recipeContentHash: payload.recipeContentHash,
         lineCode: payload.lineCode ?? null,
         siteCode: payload.siteCode ?? null,
         factoryCode: payload.factoryCode ?? null,
@@ -55,6 +58,7 @@ export class MockScadaService {
         batchCount: payload.batchCount,
         batchNumbers: payload.batchNumbers,
         batches: payload.batches,
+        operations: payload.operations,
         releasedAt: payload.releasedAt,
         receivedAt,
       }))

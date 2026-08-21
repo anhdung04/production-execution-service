@@ -120,7 +120,7 @@ yarn dev
 yarn seed:demo
 ```
 
-Seed upserts sample items `RM-FLOUR`, `RM-WATER`, `RM-YEAST`, `RM-SALT`, `FG-BREAD` via `ErpItemService`, then creates recipe `RCP-BREAD` version `1` via `ErpRecipeService` only if it does not already exist.
+Seed upserts sample items `RM-FLOUR`, `RM-WATER`, `RM-YEAST`, `RM-SALT`, `FG-BREAD` via `ErpItemService`, then creates recipe `RCP-BREAD` version `1` via `ErpRecipeService` when needed and advances it through `APPROVED` to `ACTIVE` so it can be used to create production orders.
 
 **File `.env` cần thiết** (xem `.env.example` để biết đầy đủ):
 
@@ -222,6 +222,34 @@ batch on the same line. Release is rejected until every batch has exactly one
 confirmed schedule. Organization writes require `organization:manage`;
 schedule reads/writes require `schedule:read`/`schedule:manage`; PO create,
 assignment, and release require `production:manage`.
+
+### S12 recipe routing snapshots and SCADA release
+
+Recipe versions follow `DRAFT → APPROVED → ACTIVE → OBSOLETE`. Client recipe
+management uses `/api/client/recipes`; ERP recipe synchronization uses
+`/api/publics/erp/recipes`. Recipe inputs may be active `RAW`, `SEMI`, or
+`CONSUMABLE` items, while outputs must be active `FG` or `SEMI` items and each
+version must have exactly one `PRIMARY` output.
+
+`POST /api/client/production-orders` resolves the requested recipe code and
+version, requires it to be `ACTIVE` and effective at the planned start (or the
+current time), then snapshots its content hash, ordered operations, materials,
+outputs, resources, quantities, setup time, and scaled run time. Later recipe
+edits or lifecycle transitions do not mutate an existing production order.
+Material snapshot line numbers are global and deterministic (`10, 20, ...`);
+their original routing line number is retained separately.
+
+`POST /api/client/production-orders/:id/release` preserves the existing release
+contract and adds recipe header/version identity, content hash, and nested
+operation snapshots with materials, resources, and outputs. The transactional
+outbox forwards the same additive payload to Mock SCADA, whose
+`GET /api/publics/mock-scada/received-orders` response retains the routing
+snapshot. Production-order create/release requires `production:manage`;
+recipe reads and writes use the catalog recipe scopes, ERP synchronization uses
+the ERP token, and Mock SCADA management requires `mock-scada:manage`.
+
+Database migrations for the S12 snapshot tables and columns remain deliberately
+deferred; deployments must add them before disabling schema synchronization.
 
 ---
 

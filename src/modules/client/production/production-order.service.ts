@@ -2,7 +2,7 @@ import { Injectable } from "@nestjs/common";
 import { DefTransaction, InjectRepo } from "ape-nestjs-typeorm3-kit";
 import { nanoid } from "nanoid";
 import { BusinessException } from "~/@systems/exceptions";
-import { NSAudit, NSOutbox, NSProduction } from "~/common/enums";
+import { NSAudit, NSOutbox, NSProduction, NSRecipe } from "~/common/enums";
 import {
   AuditEventRepo,
   BatchRepo,
@@ -10,7 +10,9 @@ import {
   OrderMaterialRepo,
   OutboxMessageRepo,
   ProductionOrderEntity,
+  ProductionOrderOperationRepo,
   ProductionOrderRepo,
+  ProductionOrderResourceRepo,
   ProductionScheduleRepo,
   RecipeRepo,
   ShiftRepo,
@@ -38,6 +40,10 @@ export class ProductionOrderService {
     private readonly productionOrderRepo: ProductionOrderRepo,
     @InjectRepo(OrderMaterialRepo)
     private readonly orderMaterialRepo: OrderMaterialRepo,
+    @InjectRepo(ProductionOrderOperationRepo)
+    private readonly productionOrderOperationRepo: ProductionOrderOperationRepo,
+    @InjectRepo(ProductionOrderResourceRepo)
+    private readonly productionOrderResourceRepo: ProductionOrderResourceRepo,
     @InjectRepo(BatchRepo)
     private readonly batchRepo: BatchRepo,
     @InjectRepo(OutboxMessageRepo)
@@ -67,20 +73,46 @@ export class ProductionOrderService {
       throw new BusinessException(`Item "${dto.itemCode}" not found`);
     }
 
-    const recipe = await this.recipeRepo.findOne({
-      where: { code: dto.recipeCode, version: dto.recipeVersion },
-      relations: ["outputItem", "lines", "lines.componentItem"],
-      order: { lines: { lineNo: "ASC" } },
-    });
+    const recipe = await this.recipeRepo.findRoutingVersionForUpdate(
+      dto.recipeCode,
+      dto.recipeVersion,
+    );
     if (!recipe) {
       throw new BusinessException(
         `Recipe "${dto.recipeCode}" version ${dto.recipeVersion} not found`,
       );
     }
 
+    const effectiveAt = dto.plannedStartAt
+      ? new Date(dto.plannedStartAt)
+      : new Date();
+    if (recipe.status !== NSRecipe.EStatus.ACTIVE) {
+      throw new BusinessException(
+        `Recipe "${dto.recipeCode}" v${dto.recipeVersion} must be ACTIVE`,
+      );
+    }
+    if (
+      (recipe.effectiveFrom &&
+        effectiveAt.getTime() < recipe.effectiveFrom.getTime()) ||
+      (recipe.effectiveTo && effectiveAt.getTime() > recipe.effectiveTo.getTime())
+    ) {
+      throw new BusinessException(
+        `Recipe "${dto.recipeCode}" v${dto.recipeVersion} is not effective at ${effectiveAt.toISOString()}`,
+      );
+    }
+
+    const primaryOutputs = (recipe.outputs ?? []).filter(
+      (output) => output.type === NSRecipe.EOutputType.PRIMARY,
+    );
+    if (primaryOutputs.length !== 1) {
+      throw new BusinessException(
+        `Recipe "${dto.recipeCode}" v${dto.recipeVersion} must contain exactly one PRIMARY output`,
+      );
+    }
+    const primaryOutput = primaryOutputs[0];
     const outputMatches =
-      recipe.outputItemId === item.id ||
-      recipe.outputItem?.code === dto.itemCode;
+      primaryOutput.itemId === item.id ||
+      primaryOutput.item?.code === dto.itemCode;
     if (!outputMatches) {
       throw new BusinessException(
         `Recipe "${dto.recipeCode}" v${dto.recipeVersion} output item does not match item "${dto.itemCode}"`,
@@ -96,8 +128,10 @@ export class ProductionOrderService {
       status: NSProduction.EOrderStatus.DRAFT,
       itemId: item.id!,
       recipeId: recipe.id!,
+      recipeHeaderId: recipe.recipeHeaderId,
       recipeCode: recipe.code,
-      recipeVersion: recipe.version,
+      recipeVersion: recipe.versionNo,
+      recipeContentHash: recipe.contentHash,
       plannedQty: dto.plannedQty,
       uom: dto.uom,
       finishedLotNumber,
@@ -115,9 +149,34 @@ export class ProductionOrderService {
       recipe,
     });
 
+    const savedOperations = await this.productionOrderOperationRepo.saves(
+      explosion.operations.map((operation) => ({
+        productionOrderId: order.id!,
+        ...operation,
+      })),
+    );
+    const operationIdBySourceId = new Map(
+      savedOperations
+        .filter((operation) => operation.sourceRecipeOperationId)
+        .map((operation) => [
+          operation.sourceRecipeOperationId!,
+          operation.id!,
+        ]),
+    );
+
     const savedMaterials = await this.orderMaterialRepo.saves(
       explosion.materials.map((line) => ({
         productionOrderId: order.id!,
+        productionOrderOperationId: line.sourceRecipeOperationId
+          ? operationIdBySourceId.get(line.sourceRecipeOperationId) ?? null
+          : null,
+        sourceRecipeOperationMaterialId:
+          line.sourceRecipeOperationMaterialId,
+        sourceRecipeOutputId: line.sourceRecipeOutputId,
+        operationCode: line.operationCode,
+        operationSequenceNo: line.operationSequenceNo,
+        sourceLineNo: line.sourceLineNo,
+        scrapPercent: line.scrapPercent,
         itemId: line.itemId,
         itemCode: line.itemCode,
         itemName: line.itemName,
@@ -127,6 +186,35 @@ export class ProductionOrderService {
         uom: line.uom,
         lineNo: line.lineNo,
       })),
+    );
+
+    await this.productionOrderResourceRepo.saves(
+      explosion.resources.map((resource) => {
+        const productionOrderOperationId = operationIdBySourceId.get(
+          resource.sourceRecipeOperationId,
+        );
+        if (!productionOrderOperationId) {
+          throw new BusinessException(
+            `Snapshot operation "${resource.operationCode}" was not saved`,
+          );
+        }
+        return {
+          productionOrderId: order.id!,
+          productionOrderOperationId,
+          sourceRecipeOperationResourceId:
+            resource.sourceRecipeOperationResourceId,
+          lineNo: resource.lineNo,
+          resourceId: resource.resourceId,
+          resourceCode: resource.resourceCode,
+          resourceName: resource.resourceName,
+          resourceType: resource.resourceType,
+          planQty: resource.planQty,
+          actualQty: resource.actualQty,
+          uom: resource.uom,
+          plannedSetupMinutes: resource.plannedSetupMinutes,
+          plannedRunMinutes: resource.plannedRunMinutes,
+        };
+      }),
     );
 
     const plannedBatches = generateBatches({
@@ -244,6 +332,20 @@ export class ProductionOrderService {
       );
     }
 
+    const routingOperations = await this.productionOrderOperationRepo.find({
+      where: { productionOrderId: order.id! },
+    });
+    const incompatibleOperation = routingOperations.find(
+      (operation) =>
+        operation.workCenterId &&
+        operation.workCenterId !== workCenter.id,
+    );
+    if (incompatibleOperation) {
+      throw new BusinessException(
+        `Routing operation "${incompatibleOperation.operationCode}" requires work center "${incompatibleOperation.workCenterCode ?? incompatibleOperation.workCenterId}"`,
+      );
+    }
+
     order.siteId = site.id!;
     order.siteCode = site.code;
     order.factoryId = factory.id!;
@@ -286,6 +388,18 @@ export class ProductionOrderService {
     assertCanRelease(order.status);
 
     const releasedAt = new Date();
+    const operations = await this.productionOrderOperationRepo.find({
+      where: { productionOrderId: order.id! },
+      order: { sequenceNo: "ASC" },
+    });
+    const materials = await this.orderMaterialRepo.find({
+      where: { productionOrderId: order.id! },
+      order: { lineNo: "ASC" },
+    });
+    const resources = await this.productionOrderResourceRepo.find({
+      where: { productionOrderId: order.id! },
+      order: { productionOrderOperationId: "ASC", lineNo: "ASC" },
+    });
     const batches = await this.batchRepo.find({
       where: { productionOrderId: order.id! },
       order: { batchNumber: "ASC" },
@@ -321,6 +435,9 @@ export class ProductionOrderService {
       orderId: order.id!,
       orderNo: order.orderNo,
       itemId: order.itemId,
+      recipeHeaderId: order.recipeHeaderId,
+      recipeVersionId: order.recipeId,
+      recipeContentHash: order.recipeContentHash,
       recipeCode: order.recipeCode,
       recipeVersion: order.recipeVersion,
       plannedQty: Number(order.plannedQty),
@@ -333,6 +450,43 @@ export class ProductionOrderService {
       finishedLotNumber: order.finishedLotNumber,
       batchNumbers,
       batches: releasedBatches,
+      operations: operations.map((operation) => ({
+        id: operation.id!,
+        sequenceNo: operation.sequenceNo,
+        operationCode: operation.operationCode,
+        name: operation.name,
+        workCenterId: operation.workCenterId,
+        workCenterCode: operation.workCenterCode,
+        plannedSetupMinutes: Number(operation.plannedSetupMinutes),
+        plannedRunMinutes: Number(operation.plannedRunMinutes),
+      })),
+      materials: materials.map((material) => ({
+        productionOrderOperationId:
+          material.productionOrderOperationId ?? null,
+        lineNo: material.lineNo,
+        sourceLineNo: material.sourceLineNo ?? null,
+        itemId: material.itemId,
+        itemCode: material.itemCode,
+        itemName: material.itemName,
+        lineType: material.lineType,
+        planQty: Number(material.planQty),
+        actualQty: Number(material.actualQty),
+        uom: material.uom,
+        scrapPercent: Number(material.scrapPercent),
+      })),
+      resources: resources.map((resource) => ({
+        productionOrderOperationId: resource.productionOrderOperationId,
+        lineNo: resource.lineNo,
+        resourceId: resource.resourceId,
+        resourceCode: resource.resourceCode,
+        resourceName: resource.resourceName,
+        resourceType: resource.resourceType,
+        planQty: Number(resource.planQty),
+        actualQty: Number(resource.actualQty),
+        uom: resource.uom,
+        plannedSetupMinutes: Number(resource.plannedSetupMinutes),
+        plannedRunMinutes: Number(resource.plannedRunMinutes),
+      })),
       releasedAt,
     });
 

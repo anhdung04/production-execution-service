@@ -3,13 +3,16 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsDateString,
   IsEnum,
   IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
+  Max,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -41,7 +44,110 @@ export class ErpRecipeLineDto {
   @ApiPropertyOptional({ example: 0, description: 'Scrap percent (0–100)' })
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(100)
   scrapPercent?: number;
+}
+
+export class ErpRecipeResourceDto {
+  @IsInt()
+  @Min(1)
+  lineNo: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  resourceCode: string;
+
+  @IsNumber()
+  @Min(0.000001)
+  requiredQty: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  uom: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  setupMinutes?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  runMinutes?: number;
+}
+
+export class ErpRecipeOutputDto {
+  @IsInt()
+  @Min(1)
+  lineNo: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  itemCode: string;
+
+  @IsEnum(NSRecipe.EOutputType)
+  type: NSRecipe.EOutputType;
+
+  @IsNumber()
+  @Min(0.000001)
+  qty: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  uom: string;
+}
+
+export class ErpRecipeOperationDto {
+  @IsInt()
+  @Min(1)
+  sequenceNo: number;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  operationCode: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  name: string;
+
+  @IsOptional()
+  @IsUUID()
+  workCenterId?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  standardSetupMinutes?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  standardRunMinutes?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ErpRecipeLineDto)
+  materials?: ErpRecipeLineDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ErpRecipeResourceDto)
+  resources?: ErpRecipeResourceDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ErpRecipeOutputDto)
+  outputs?: ErpRecipeOutputDto[];
 }
 
 export class ErpPushRecipeDto {
@@ -70,29 +176,48 @@ export class ErpPushRecipeDto {
   @IsEnum(NSRecipe.EStatus)
   status?: NSRecipe.EStatus;
 
-  @ApiProperty({ example: 'FG-001' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(64)
-  outputItemCode: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  effectiveFrom?: string;
 
-  @ApiProperty({ example: 1 })
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  effectiveTo?: string;
+
+  @ApiPropertyOptional({ example: 'FG-001' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  outputItemCode?: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
   @IsNumber()
   @Min(0.000001)
-  outputQty: number;
+  outputQty?: number;
 
-  @ApiProperty({ example: 'PCS' })
+  @ApiPropertyOptional({ example: 'PCS' })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
   @MaxLength(32)
-  outputUom: string;
+  outputUom?: string;
 
-  @ApiProperty({ type: [ErpRecipeLineDto] })
+  @ApiPropertyOptional({ type: [ErpRecipeLineDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ErpRecipeLineDto)
+  lines?: ErpRecipeLineDto[];
+
+  @ApiPropertyOptional({ type: [ErpRecipeOperationDto] })
+  @IsOptional()
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
-  @Type(() => ErpRecipeLineDto)
-  lines: ErpRecipeLineDto[];
+  @Type(() => ErpRecipeOperationDto)
+  operations?: ErpRecipeOperationDto[];
 }
 
 export class ErpPushRecipeResponseDto {
