@@ -27,6 +27,13 @@ export class ItemEntity extends PrimaryBaseEntity {
   @Column({ type: 'varchar', length: 32 })
   type: NSItem.EType;
 
+  @ApiProperty({
+    description: 'When true, consumption/completion requires a lot number',
+    default: false,
+  })
+  @Column({ type: 'boolean', default: false })
+  lotControlled: boolean;
+
   @ApiProperty({ example: 'KG', description: 'Base unit of measure' })
   @Column({ type: 'varchar', length: 32 })
   baseUom: string;

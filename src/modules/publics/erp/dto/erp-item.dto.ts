@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsNotEmpty,
   IsNumber,
@@ -66,6 +67,14 @@ export class ErpItemDto {
   @IsOptional()
   @IsString()
   description?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Override lot control. Default: true for RAW/CONSUMABLE, false for SEMI/FG',
+  })
+  @IsOptional()
+  @IsBoolean()
+  lotControlled?: boolean;
 
   @ApiPropertyOptional({ type: [ErpUomConversionDto] })
   @IsOptional()

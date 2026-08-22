@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Column, Entity, Index } from 'typeorm';
+import { NSMaterial } from '~/common/enums';
 import { PrimaryBaseEntity } from '~/domains/primary/primary-base.entity';
 
 @Entity('inventory_lot')
@@ -34,6 +35,22 @@ export class InventoryLotEntity extends PrimaryBaseEntity {
   @ApiPropertyOptional({ example: 'WH-01', default: '' })
   @Column({ type: 'varchar', length: 64, default: '' })
   locationCode: string;
+
+  @ApiPropertyOptional({ example: '2026-12-31T00:00:00.000Z' })
+  @Column({ type: 'timestamptz', nullable: true })
+  expiryDate?: Date | null;
+
+  @ApiProperty({
+    enum: NSMaterial.EInventoryLotStatus,
+    default: NSMaterial.EInventoryLotStatus.AVAILABLE,
+  })
+  @Index()
+  @Column({
+    type: 'varchar',
+    length: 32,
+    default: NSMaterial.EInventoryLotStatus.AVAILABLE,
+  })
+  status: NSMaterial.EInventoryLotStatus;
 
   @ApiProperty({ default: true })
   @Index()

@@ -299,6 +299,40 @@ Demo seed can create inventory lots via the API after items exist, for example
 lots for `RM-FLOUR` / `RM-WATER`. The seed script documents this; optional
 lot seeding may be added later.
 
+### S14 lot traceability
+
+Track which input lots went into each batch and which finished-good lot was
+produced, with forward/backward genealogy APIs.
+
+```text
+Item.lotControlled (RAW/CONSUMABLE default true; SEMI/FG false unless set)
+  → SCADA WIP_ISSUE consume (S8)
+      → require lotNumber when lotControlled
+      → resolve InventoryLot + assertLotConsumable
+      → deduct on-hand only when no active material prep (S13 already issued)
+      → upsert BatchMaterialLot (increment qty on repeat same lot)
+  → SCADA WIP_COMPLETION (S9)
+      → FinishedGoodLot (one per batch; lot from dto or `${finishedLotNumber|orderNo}-${batchNumber}`)
+      → LotGenealogy edges (input BatchMaterialLot qtys copied 1:1)
+      → InventoryLot for FG output (AVAILABLE)
+```
+
+Client APIs (scope `traceability:read`):
+
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/api/client/traceability/lots/:lotNumber/backward` | Finished lot → input lots (if lot is only an input, returns FGs it went into) |
+| GET | `/api/client/traceability/lots/:lotNumber/forward` | Input lot → finished goods produced |
+| GET | `/api/client/traceability/batches/:batchId/lots` | Batch input lots + finished-good lot |
+
+Inventory lots gained `expiryDate` and `status` (`AVAILABLE` \| `HOLD` \| `EXPIRED` \| `BLOCKED`).
+Audit includes `FINISHED_GOOD_LOT_CREATED` and `GENEALOGY_BUILT` (plus lot metadata on `BATCH_COMPLETED` / `MATERIAL_CONSUMED`).
+
+Database migrations for S14 tables/columns (`item.lotControlled`, inventory lot
+status/expiry, `batch_material_lot`, `finished_good_lot`, `lot_genealogy`) remain
+deferred with S11–S13; use schema sync in development or add migrations before
+production.
+
 ---
 
 ## 4. Global Services (ShareModule)

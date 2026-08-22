@@ -33,6 +33,10 @@ export class ErpItemService {
         where: { code: itemDto.code },
       });
 
+      const defaultLotControlled =
+        itemDto.type === NSItem.EType.RAW ||
+        itemDto.type === NSItem.EType.CONSUMABLE;
+
       const payload = {
         code: itemDto.code,
         name: itemDto.name,
@@ -40,6 +44,7 @@ export class ErpItemService {
         baseUom: itemDto.baseUom,
         status: itemDto.status ?? NSItem.EStatus.ACTIVE,
         description: itemDto.description ?? null,
+        lotControlled: itemDto.lotControlled ?? defaultLotControlled,
       };
 
       let itemId: string;

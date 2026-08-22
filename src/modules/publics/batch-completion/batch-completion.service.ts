@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { BusinessException } from '~/@systems/exceptions';
-import { NSAudit, NSProduction } from '~/common/enums';
+import { NSAudit, NSMaterial, NSProduction } from '~/common/enums';
 import {
   EIdempotencyOperation,
   hashIdempotencyPayload,
@@ -9,8 +9,12 @@ import {
 } from '~/common/helpers';
 import {
   AuditEventRepo,
+  BatchMaterialLotRepo,
   BatchRepo,
+  FinishedGoodLotRepo,
   IdempotencyRequestRepo,
+  InventoryLotRepo,
+  LotGenealogyRepo,
   MaterialTransactionRepo,
   OrderMaterialRepo,
   ProductionOrderRepo,
@@ -23,6 +27,10 @@ import {
   resolveProductMaterial,
   shouldCompleteOrder,
 } from '~/modules/client/production/domain/apply-completion';
+import {
+  buildFinishedGoodLotNumber,
+  scaleGenealogyQtys,
+} from '~/modules/client/traceability/domain/lot-traceability';
 import {
   AcceptBatchCompletionDto,
   AcceptBatchCompletionResponseDto,
@@ -45,6 +53,14 @@ export class BatchCompletionService {
     private readonly auditEventRepo: AuditEventRepo,
     @InjectRepo(ProductionScheduleRepo)
     private readonly productionScheduleRepo: ProductionScheduleRepo,
+    @InjectRepo(BatchMaterialLotRepo)
+    private readonly batchMaterialLotRepo: BatchMaterialLotRepo,
+    @InjectRepo(FinishedGoodLotRepo)
+    private readonly finishedGoodLotRepo: FinishedGoodLotRepo,
+    @InjectRepo(LotGenealogyRepo)
+    private readonly lotGenealogyRepo: LotGenealogyRepo,
+    @InjectRepo(InventoryLotRepo)
+    private readonly inventoryLotRepo: InventoryLotRepo,
   ) {}
 
   @DefTransaction()
@@ -85,6 +101,15 @@ export class BatchCompletionService {
     }
     assertBatchCanComplete(batch.status);
 
+    const existingFgLot = await this.finishedGoodLotRepo.findByBatchId(
+      batch.id!,
+    );
+    if (existingFgLot) {
+      throw new BusinessException(
+        `Finished good lot already exists for batch "${batch.batchNumber}"`,
+      );
+    }
+
     const materials = await this.orderMaterialRepo.findForUpdateByOrder(
       order.id!,
     );
@@ -102,6 +127,15 @@ export class BatchCompletionService {
     );
 
     const completedAt = new Date(dto.completedAt);
+    const finishedLotNumber = buildFinishedGoodLotNumber(
+      order.finishedLotNumber,
+      order.orderNo,
+      batch.batchNumber,
+      dto.lotNumber,
+    )
+      .trim()
+      .toUpperCase();
+
     addActualQty(product.actualQty, dto.qty);
     addActualQty(Number(batch.actualQty), dto.qty);
 
@@ -114,7 +148,7 @@ export class BatchCompletionService {
       transactionType: NSProduction.ETransactionType.WIP_COMPLETION,
       qty: dto.qty,
       uom: dto.uom,
-      lotNumber: dto.lotNumber ?? null,
+      lotNumber: finishedLotNumber,
       externalId: dto.externalId,
       consumedAt: completedAt,
       operatorId: dto.operatorId ?? null,
@@ -137,6 +171,64 @@ export class BatchCompletionService {
     if (!scheduleCompleted) {
       throw new BusinessException(
         `Batch "${batch.batchNumber}" does not have a RELEASED schedule`,
+      );
+    }
+
+    const finishedGoodLot = await this.finishedGoodLotRepo.save({
+      productionOrderId: order.id!,
+      batchId: batch.id!,
+      orderMaterialId: product.id,
+      itemId: product.itemId,
+      itemCode: product.itemCode,
+      lotNumber: finishedLotNumber,
+      qty: dto.qty,
+      uom: dto.uom,
+      materialTransactionId: txn.id!,
+      producedAt: completedAt,
+    });
+
+    const inputLots = await this.batchMaterialLotRepo.findByBatchId(batch.id!);
+    const genealogyEdges = scaleGenealogyQtys(
+      finishedGoodLot.id!,
+      finishedLotNumber,
+      product.itemId,
+      inputLots.map((lot) => ({
+        id: lot.id!,
+        lotNumber: lot.lotNumber,
+        itemId: lot.itemId,
+        itemCode: lot.itemCode,
+        qty: Number(lot.qty),
+        uom: lot.uom,
+      })),
+    );
+    if (genealogyEdges.length > 0) {
+      await this.lotGenealogyRepo.saves(genealogyEdges);
+    }
+
+    const existingFgInventory = await this.inventoryLotRepo.findOne({
+      where: {
+        itemId: product.itemId,
+        lotNumber: finishedLotNumber,
+        locationCode: '',
+      },
+    });
+    if (!existingFgInventory) {
+      await this.inventoryLotRepo.save({
+        itemId: product.itemId,
+        itemCode: product.itemCode,
+        lotNumber: finishedLotNumber,
+        qtyOnHand: dto.qty,
+        qtyReserved: 0,
+        uom: dto.uom,
+        locationCode: '',
+        expiryDate: null,
+        status: NSMaterial.EInventoryLotStatus.AVAILABLE,
+        isActive: true,
+      });
+    } else {
+      await this.inventoryLotRepo.returnToOnHand(
+        existingFgInventory.id!,
+        dto.qty,
       );
     }
 
@@ -184,10 +276,39 @@ export class BatchCompletionService {
         transactionId: txn.id!,
         qty: dto.qty,
         uom: dto.uom,
+        lotNumber: finishedLotNumber,
+        finishedGoodLotId: finishedGoodLot.id!,
         operatorId: dto.operatorId ?? null,
         orderStatus,
       },
     });
+    await this.auditEventRepo.record({
+      action: NSAudit.EAction.FINISHED_GOOD_LOT_CREATED,
+      subjectType: 'FINISHED_GOOD_LOT',
+      subjectId: finishedGoodLot.id!,
+      externalId: dto.externalId,
+      metadata: {
+        productionOrderId: order.id!,
+        batchId: batch.id!,
+        lotNumber: finishedLotNumber,
+        qty: dto.qty,
+        uom: dto.uom,
+        genealogyEdgeCount: genealogyEdges.length,
+      },
+    });
+    if (genealogyEdges.length > 0) {
+      await this.auditEventRepo.record({
+        action: NSAudit.EAction.GENEALOGY_BUILT,
+        subjectType: 'FINISHED_GOOD_LOT',
+        subjectId: finishedGoodLot.id!,
+        externalId: dto.externalId,
+        metadata: {
+          batchId: batch.id!,
+          lotNumber: finishedLotNumber,
+          edgeCount: genealogyEdges.length,
+        },
+      });
+    }
     return response;
   }
 

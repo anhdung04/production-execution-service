@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
+import { In } from 'typeorm';
 import { BusinessException } from '~/@systems/exceptions';
 import { NSAudit, NSProduction } from '~/common/enums';
 import {
@@ -9,8 +10,11 @@ import {
 } from '~/common/helpers';
 import {
   AuditEventRepo,
+  BatchMaterialLotRepo,
   BatchRepo,
   IdempotencyRequestRepo,
+  InventoryLotRepo,
+  ItemRepo,
   MaterialRequestRepo,
   MaterialTransactionRepo,
   OrderMaterialRepo,
@@ -26,6 +30,10 @@ import {
   nextOrderStatusAfterConsume,
   resolveConsumableMaterial,
 } from '~/modules/client/production/domain/apply-consumption';
+import {
+  assertLotConsumable,
+  assertLotNumberRequired,
+} from '~/modules/client/traceability/domain/lot-traceability';
 import {
   AcceptMaterialConsumptionDto,
   AcceptMaterialConsumptionResponseDto,
@@ -49,6 +57,12 @@ export class MaterialConsumptionService {
     private readonly idempotencyRequestRepo: IdempotencyRequestRepo,
     @InjectRepo(AuditEventRepo)
     private readonly auditEventRepo: AuditEventRepo,
+    @InjectRepo(ItemRepo)
+    private readonly itemRepo: ItemRepo,
+    @InjectRepo(InventoryLotRepo)
+    private readonly inventoryLotRepo: InventoryLotRepo,
+    @InjectRepo(BatchMaterialLotRepo)
+    private readonly batchMaterialLotRepo: BatchMaterialLotRepo,
   ) {}
 
   @DefTransaction()
@@ -97,8 +111,15 @@ export class MaterialConsumptionService {
     const hasActiveMaterialPrep =
       await this.materialRequestRepo.hasActivePrepForOrder(order.id!);
 
+    const itemIds = [...new Set(materials.map((m) => m.itemId))];
+    const items = await this.itemRepo.find({
+      where: { id: In(itemIds) },
+    });
+    const itemById = new Map(items.map((item) => [item.id!, item]));
+
     const consumedAt = new Date(dto.consumedAt);
     const lineResults: MaterialConsumptionLineResultDto[] = [];
+    const lotNumbers: string[] = [];
 
     for (const line of dto.lines) {
       const material = resolveConsumableMaterial(
@@ -117,6 +138,52 @@ export class MaterialConsumptionService {
         line.uom,
       );
 
+      const item = itemById.get(material.itemId);
+      if (!item) {
+        throw new BusinessException(
+          `Item "${material.itemCode}" (${material.itemId}) not found`,
+        );
+      }
+
+      const lotNumber = line.lotNumber?.trim()
+        ? line.lotNumber.trim().toUpperCase()
+        : null;
+      assertLotNumberRequired(item.lotControlled, lotNumber);
+
+      let inventoryLotId: string | null = null;
+      if (lotNumber) {
+        const inventoryLot =
+          await this.inventoryLotRepo.findByItemAndLotNumber(
+            material.itemId,
+            lotNumber,
+          );
+        if (!inventoryLot) {
+          if (item.lotControlled) {
+            throw new BusinessException(
+              `Inventory lot "${lotNumber}" not found for item "${material.itemCode}"`,
+            );
+          }
+        } else {
+          assertLotConsumable(
+            {
+              isActive: inventoryLot.isActive,
+              status: inventoryLot.status,
+              expiryDate: inventoryLot.expiryDate,
+            },
+            consumedAt,
+          );
+          inventoryLotId = inventoryLot.id!;
+
+          // S13 issue already deducted on-hand; avoid double deduct when prep exists.
+          if (!hasActiveMaterialPrep) {
+            await this.inventoryLotRepo.consumeFromOnHand(
+              inventoryLot.id!,
+              line.qty,
+            );
+          }
+        }
+      }
+
       assertConsumptionAgainstPrep(
         hasActiveMaterialPrep,
         material,
@@ -133,11 +200,27 @@ export class MaterialConsumptionService {
         transactionType: NSProduction.ETransactionType.WIP_ISSUE,
         qty: line.qty,
         uom: line.uom,
-        lotNumber: line.lotNumber ?? null,
+        lotNumber,
         externalId: dto.externalId,
         consumedAt,
         operatorId: dto.operatorId ?? null,
       });
+
+      if (lotNumber) {
+        await this.batchMaterialLotRepo.incrementOrCreate({
+          productionOrderId: order.id!,
+          batchId: batch.id!,
+          orderMaterialId: material.id,
+          itemId: material.itemId,
+          itemCode: material.itemCode,
+          lotNumber,
+          inventoryLotId,
+          qty: line.qty,
+          uom: line.uom,
+          materialTransactionId: txn.id!,
+        });
+        lotNumbers.push(lotNumber);
+      }
 
       const newActualQty = await this.orderMaterialRepo.incrementActualQty(
         material.id,
@@ -194,6 +277,7 @@ export class MaterialConsumptionService {
         operatorId: dto.operatorId ?? null,
         lineCount: lineResults.length,
         transactionIds: lineResults.map((line) => line.transactionId),
+        lotNumbers,
       },
     });
     return response;

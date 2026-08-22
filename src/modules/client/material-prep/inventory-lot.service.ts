@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { FindOptionsWhere } from 'typeorm';
 import { BusinessException } from '~/@systems/exceptions';
+import { NSMaterial } from '~/common/enums';
 import {
   InventoryLotEntity,
   InventoryLotRepo,
@@ -49,6 +50,8 @@ export class InventoryLotService {
       qtyReserved: 0,
       uom: dto.uom,
       locationCode,
+      expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : null,
+      status: dto.status ?? NSMaterial.EInventoryLotStatus.AVAILABLE,
       isActive: dto.isActive ?? true,
     });
   }
@@ -60,6 +63,9 @@ export class InventoryLotService {
     }
     if (query.lotNumber) {
       where.lotNumber = query.lotNumber;
+    }
+    if (query.status) {
+      where.status = query.status;
     }
     if (query.isActive !== undefined) {
       where.isActive = query.isActive;

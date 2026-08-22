@@ -12,6 +12,25 @@ export class InventoryLotRepo extends PrimaryRepo<InventoryLotEntity> {
       .getOne();
   }
 
+  /**
+   * Prefer default location (''), else first active lot for item+lotNumber.
+   */
+  async findByItemAndLotNumber(
+    itemId: string,
+    lotNumber: string,
+  ): Promise<InventoryLotEntity | null> {
+    const preferred = await this.findOne({
+      where: { itemId, lotNumber, locationCode: '' },
+    });
+    if (preferred) {
+      return preferred;
+    }
+    return this.findOne({
+      where: { itemId, lotNumber, isActive: true },
+      order: { createdDate: 'ASC' },
+    });
+  }
+
   async reserve(id: string, qty: number): Promise<InventoryLotEntity> {
     if (qty <= 0) {
       throw new BusinessException('Reserve qty must be > 0');
@@ -88,6 +107,39 @@ export class InventoryLotRepo extends PrimaryRepo<InventoryLotEntity> {
     if (!updated) {
       throw new BusinessException(
         `Inventory lot "${id}" cannot issue ${qty} from reserve`,
+      );
+    }
+    return updated;
+  }
+
+  /**
+   * Deduct on-hand without touching reserved (direct consume / no prep path).
+   * Requires available = onHand - reserved >= qty.
+   */
+  async consumeFromOnHand(
+    id: string,
+    qty: number,
+  ): Promise<InventoryLotEntity> {
+    if (qty <= 0) {
+      throw new BusinessException('Consume qty must be > 0');
+    }
+
+    const result = await this.createQueryBuilder()
+      .update(InventoryLotEntity)
+      .set({
+        qtyOnHand: () => '"qtyOnHand" - :qty',
+      })
+      .setParameter('qty', qty)
+      .where('id = :id', { id })
+      .andWhere('"isActive" = true')
+      .andWhere('"qtyOnHand" - "qtyReserved" >= :qty', { qty })
+      .returning('*')
+      .execute();
+
+    const updated = (result.raw as InventoryLotEntity[])[0];
+    if (!updated) {
+      throw new BusinessException(
+        `Inventory lot "${id}" cannot consume ${qty} from on-hand (insufficient available or inactive)`,
       );
     }
     return updated;

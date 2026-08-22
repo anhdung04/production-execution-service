@@ -10,6 +10,7 @@ import { AppModule } from '~/app.module';
 import { NSItem, NSRecipe } from '~/common/enums';
 import { RecipeRepo } from '~/domains/primary';
 import { RecipeService } from '~/modules/client/catalog/recipe.service';
+import { InventoryLotService } from '~/modules/client/material-prep/inventory-lot.service';
 import { ErpItemService } from '~/modules/publics/erp/erp-item.service';
 import { ErpRecipeService } from '~/modules/publics/erp/erp-recipe.service';
 
@@ -26,6 +27,7 @@ async function seed() {
     const erpRecipeService = app.get(ErpRecipeService);
     const recipeService = app.get(RecipeService);
     const recipeRepo = app.get(RecipeRepo);
+    const inventoryLotService = app.get(InventoryLotService);
 
     const itemResult = await erpItemService.pushItems({
       items: [
@@ -80,6 +82,55 @@ async function seed() {
         .map((r) => `${r.code}:${r.action}`)
         .join(', ')}`,
     );
+
+    const itemIdByCode = new Map(
+      itemResult.results.map((r) => [r.code, r.id]),
+    );
+    const sampleLots: Array<{
+      code: string;
+      lotNumber: string;
+      qtyOnHand: number;
+      uom: string;
+    }> = [
+      {
+        code: 'RM-FLOUR',
+        lotNumber: 'LOT-FLOUR-001',
+        qtyOnHand: 100000,
+        uom: 'G',
+      },
+      {
+        code: 'RM-WATER',
+        lotNumber: 'LOT-WATER-001',
+        qtyOnHand: 50000,
+        uom: 'ML',
+      },
+    ];
+    for (const sample of sampleLots) {
+      const itemId = itemIdByCode.get(sample.code);
+      if (!itemId) {
+        continue;
+      }
+      try {
+        await inventoryLotService.create({
+          itemId,
+          lotNumber: sample.lotNumber,
+          qtyOnHand: sample.qtyOnHand,
+          uom: sample.uom,
+        });
+        logger.log(
+          `Inventory lot ${sample.lotNumber} created for ${sample.code}`,
+        );
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (message.includes('already exists')) {
+          logger.log(
+            `Inventory lot ${sample.lotNumber} already exists for ${sample.code} — skip`,
+          );
+        } else {
+          throw err;
+        }
+      }
+    }
 
     const existingRecipe = await recipeRepo.findOne({
       where: { code: 'RCP-BREAD', versionNo: 1 },
@@ -144,8 +195,9 @@ async function seed() {
 
     logger.log('Demo master data seed completed');
     logger.log(
-      'S13 tip: create inventory lots via POST /api/client/inventory-lots ' +
-        '(scopes material:manage) for RM-FLOUR / RM-WATER before allocate/issue.',
+      'S14 tip: RAW items are lotControlled=true; sample lots LOT-FLOUR-001 / LOT-WATER-001 ' +
+        'are seeded for allocate/issue and SCADA consume. Trace via GET /api/client/traceability/... ' +
+        '(scope traceability:read).',
     );
   } finally {
     await app.close();

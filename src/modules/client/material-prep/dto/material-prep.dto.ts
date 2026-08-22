@@ -4,6 +4,8 @@ import {
   ArrayMinSize,
   IsArray,
   IsBoolean,
+  IsDateString,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -13,6 +15,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { NSMaterial } from '~/common/enums';
 
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
@@ -57,6 +60,20 @@ export class CreateInventoryLotDto {
   @MaxLength(64)
   locationCode?: string = '';
 
+  @ApiPropertyOptional({ example: '2026-12-31T00:00:00.000Z' })
+  @IsOptional()
+  @IsDateString()
+  expiryDate?: string | null;
+
+  @ApiPropertyOptional({
+    enum: NSMaterial.EInventoryLotStatus,
+    default: NSMaterial.EInventoryLotStatus.AVAILABLE,
+  })
+  @IsOptional()
+  @IsEnum(NSMaterial.EInventoryLotStatus)
+  status?: NSMaterial.EInventoryLotStatus =
+    NSMaterial.EInventoryLotStatus.AVAILABLE;
+
   @ApiPropertyOptional({ default: true })
   @IsOptional()
   @IsBoolean()
@@ -77,6 +94,11 @@ export class ListInventoryLotsQueryDto {
   @IsString()
   @MaxLength(64)
   lotNumber?: string;
+
+  @ApiPropertyOptional({ enum: NSMaterial.EInventoryLotStatus })
+  @IsOptional()
+  @IsEnum(NSMaterial.EInventoryLotStatus)
+  status?: NSMaterial.EInventoryLotStatus;
 
   @ApiPropertyOptional()
   @IsOptional()
