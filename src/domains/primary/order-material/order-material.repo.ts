@@ -1,5 +1,6 @@
 import { DefEntityRepository } from 'ape-nestjs-typeorm3-kit';
 import { BusinessException } from '~/@systems/exceptions';
+import { NSProduction } from '~/common/enums';
 import { PrimaryRepo } from '../primary-base.repo';
 import { OrderMaterialEntity } from './order-material.entity';
 
@@ -22,6 +23,17 @@ export class OrderMaterialRepo extends PrimaryRepo<OrderMaterialEntity> {
       })
       .orderBy('material.id', 'ASC')
       .getMany();
+  }
+
+  findProductLineByOrder(
+    productionOrderId: string,
+  ): Promise<OrderMaterialEntity | null> {
+    return this.findOne({
+      where: {
+        productionOrderId,
+        lineType: NSProduction.ELineType.PRO,
+      },
+    });
   }
 
   findForUpdateById(id: string): Promise<OrderMaterialEntity | null> {

@@ -381,6 +381,45 @@ Database migrations for new batch columns (`goodQty`, `rejectQty`, `scrapQty`,
 `UQ_material_transaction_batch_completion` remain deferred with S11–S14; use
 schema sync in development or add migrations before production.
 
+### S16 quality management (inspection, hold, NC, FG release)
+
+After **final** batch completion, `batch.qcStatus` becomes `QC_PENDING` and the
+finished-good inventory lot is created/updated with status `HOLD` until QC
+release. Batch **close** (S15) requires `qcStatus` of `QC_PASSED` or `RELEASED`
+(when `qcStatus` is `NONE`, legacy batches without QC still close).
+
+```text
+COMPLETED → QC_PENDING → inspection → QC_PASSED | QC_FAILED
+QC_FAILED → quality hold + optional NC → disposition (SCRAP|REWORK|DEVIATION)
+QC_PASSED → release FG lot → RELEASED → reconcile/close (S15)
+```
+
+Quality plans (`quality_plan`, `quality_plan_characteristic`) are versioned per
+item; one ACTIVE plan per item. Inspections record measured characteristics and
+derive PASS / FAIL / CONDITIONAL. Non-conformances support disposition with
+audit trail; SCRAP increments batch `scrapQty`, REWORK returns batch to
+`QC_PENDING`, DEVIATION approves to `QC_PASSED`.
+
+Client APIs (scope `quality:manage`):
+
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/api/client/quality/plans` | Create plan (+ optional characteristics) |
+| GET | `/api/client/quality/plans/:id` | Plan detail |
+| POST | `/api/client/quality/plans/:id/characteristics` | Add DRAFT characteristics |
+| POST | `/api/client/quality/plans/:id/activate` | Activate for item |
+| GET | `/api/client/quality/batches/:batchId/inspections` | List inspections |
+| POST | `/api/client/quality/batches/:batchId/inspections` | Start inspection |
+| GET | `/api/client/quality/inspections/:id` | Inspection detail |
+| POST | `/api/client/quality/inspections/:id/complete` | Complete + derive QC result |
+| POST | `/api/client/quality/batches/:batchId/release` | Release FG after QC pass |
+| POST | `/api/client/quality/non-conformances` | Create NC |
+| POST | `/api/client/quality/non-conformances/:id/disposition` | SCRAP/REWORK/DEVIATION |
+| POST | `/api/client/quality/holds/:id/release` | Release hold after QC pass |
+
+New tables/columns (`quality_*`, `non_conformance`, `batch.qcStatus`,
+`finished_good_lot.qcStatus`) remain deferred with S11–S15 migrations.
+
 ---
 
 ## 4. Global Services (ShareModule)

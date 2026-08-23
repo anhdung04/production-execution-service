@@ -1,5 +1,5 @@
 import { BusinessException } from '~/@systems/exceptions';
-import { NSProduction } from '~/common/enums';
+import { NSProduction, NSQuality } from '~/common/enums';
 import { reportedOutputQty } from '~/modules/client/production/domain/apply-completion';
 
 const E = NSProduction.EBatchStatus;
@@ -99,6 +99,7 @@ export function assertCanReconcile(params: {
 export function assertCanClose(params: {
   status: NSProduction.EBatchStatus;
   reconciledAt?: Date | null;
+  qcStatus?: NSQuality.EQcStatus;
 }): void {
   if (params.status !== E.COMPLETED) {
     throw new BusinessException(
@@ -108,6 +109,16 @@ export function assertCanClose(params: {
   if (!params.reconciledAt) {
     throw new BusinessException(
       'Batch must be reconciled before it can be closed',
+    );
+  }
+  if (
+    params.qcStatus &&
+    params.qcStatus !== NSQuality.EQcStatus.NONE &&
+    params.qcStatus !== NSQuality.EQcStatus.RELEASED &&
+    params.qcStatus !== NSQuality.EQcStatus.QC_PASSED
+  ) {
+    throw new BusinessException(
+      `Batch QC must be passed/released before close (got "${params.qcStatus}")`,
     );
   }
   assertBatchTransition(E.COMPLETED, E.CLOSED);

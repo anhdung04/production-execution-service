@@ -142,6 +142,7 @@ export class BatchExecutionService {
     assertCanClose({
       status: batch.status,
       reconciledAt: batch.reconciledAt,
+      qcStatus: batch.qcStatus,
     });
     batch.status = NSProduction.EBatchStatus.CLOSED;
     batch.closedAt = new Date();

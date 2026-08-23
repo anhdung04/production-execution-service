@@ -1,4 +1,4 @@
-import { NSProduction } from '~/common/enums';
+import { NSProduction, NSQuality } from '~/common/enums';
 import {
   assertBatchTransition,
   assertCanClose,
@@ -128,13 +128,34 @@ describe('batch-lifecycle', () => {
   });
 
   describe('assertCanClose', () => {
-    it('allows COMPLETED + reconciled', () => {
+    it('allows COMPLETED + reconciled + QC_PASSED', () => {
       expect(() =>
         assertCanClose({
           status: E.COMPLETED,
           reconciledAt: new Date(),
+          qcStatus: NSQuality.EQcStatus.QC_PASSED,
         }),
       ).not.toThrow();
+    });
+
+    it('allows COMPLETED + reconciled when qcStatus is NONE (legacy)', () => {
+      expect(() =>
+        assertCanClose({
+          status: E.COMPLETED,
+          reconciledAt: new Date(),
+          qcStatus: NSQuality.EQcStatus.NONE,
+        }),
+      ).not.toThrow();
+    });
+
+    it('requires QC pass before close when qc is pending', () => {
+      expect(() =>
+        assertCanClose({
+          status: E.COMPLETED,
+          reconciledAt: new Date(),
+          qcStatus: NSQuality.EQcStatus.QC_PENDING,
+        }),
+      ).toThrow(/QC must be passed/);
     });
 
     it('requires reconcile', () => {

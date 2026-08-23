@@ -6,7 +6,7 @@ import {
   JoinColumn,
   ManyToOne,
 } from 'typeorm';
-import { NSProduction } from '~/common/enums';
+import { NSProduction, NSQuality } from '~/common/enums';
 import { PrimaryBaseEntity } from '~/domains/primary/primary-base.entity';
 import { ProductionOrderEntity } from '../production-order/production-order.entity';
 
@@ -75,4 +75,16 @@ export class BatchEntity extends PrimaryBaseEntity {
   @ApiPropertyOptional()
   @Column({ type: 'timestamptz', nullable: true })
   closedAt?: Date | null;
+
+  @ApiProperty({
+    enum: NSQuality.EQcStatus,
+    default: NSQuality.EQcStatus.NONE,
+  })
+  @Index()
+  @Column({
+    type: 'varchar',
+    length: 32,
+    default: NSQuality.EQcStatus.NONE,
+  })
+  qcStatus: NSQuality.EQcStatus;
 }

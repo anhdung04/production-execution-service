@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { BusinessException } from '~/@systems/exceptions';
-import { NSAudit, NSMaterial, NSProduction } from '~/common/enums';
+import { NSAudit, NSMaterial, NSProduction, NSQuality } from '~/common/enums';
 import {
   EIdempotencyOperation,
   hashIdempotencyPayload,
@@ -185,6 +185,11 @@ export class BatchCompletionService {
 
       await this.batchRepo.markCompleted(batch.id!);
       batch.status = NSProduction.EBatchStatus.COMPLETED;
+      batch.qcStatus = NSQuality.EQcStatus.QC_PENDING;
+      await this.batchRepo.save({
+        id: batch.id!,
+        qcStatus: NSQuality.EQcStatus.QC_PENDING,
+      });
 
       const scheduleCompleted =
         await this.productionScheduleRepo.updateBatchStatusAtomic(
@@ -209,6 +214,7 @@ export class BatchCompletionService {
         uom: dto.uom,
         materialTransactionId: txn.id!,
         producedAt: completedAt,
+        qcStatus: NSQuality.EQcStatus.QC_PENDING,
       });
       finishedGoodLotId = finishedGoodLot.id!;
 
@@ -250,7 +256,7 @@ export class BatchCompletionService {
           uom: dto.uom,
           locationCode: '',
           expiryDate: null,
-          status: NSMaterial.EInventoryLotStatus.AVAILABLE,
+          status: NSMaterial.EInventoryLotStatus.HOLD,
           isActive: true,
         });
       } else {
@@ -258,6 +264,8 @@ export class BatchCompletionService {
           existingFgInventory.id!,
           outputQtys.goodQty,
         );
+        existingFgInventory.status = NSMaterial.EInventoryLotStatus.HOLD;
+        await this.inventoryLotRepo.save(existingFgInventory);
       }
     }
 
