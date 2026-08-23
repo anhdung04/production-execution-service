@@ -7,4 +7,5 @@ export * from './outbox.enum';
 export * from './audit.enum';
 export * from './quality.enum';
 export * from './erp.enum';
+export * from './approval.enum';
 

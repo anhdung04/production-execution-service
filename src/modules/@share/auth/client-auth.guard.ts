@@ -6,7 +6,8 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
-import { setAuthenticatedActor } from './auth-context';
+import { mergePrincipalScopes } from '~/common/constants/rbac';
+import { setAuthenticatedActor, setClientPrincipal } from './auth-context';
 import { ClientPrincipal } from './auth.types';
 
 type JwtClaims = Record<string, unknown> & {
@@ -33,11 +34,15 @@ export class ClientAuthGuard implements CanActivate {
 
       const principal: ClientPrincipal = {
         sub: claims.sub,
-        scopes: this.normalizeScopes(claims),
+        scopes: mergePrincipalScopes(
+          this.normalizeScopes(claims),
+          typeof claims.role === 'string' ? claims.role : undefined,
+        ),
         email: typeof claims.email === 'string' ? claims.email : undefined,
         role: typeof claims.role === 'string' ? claims.role : undefined,
       };
       request.user = principal;
+      setClientPrincipal(principal);
       setAuthenticatedActor({
         type: 'CLIENT',
         id: principal.sub,

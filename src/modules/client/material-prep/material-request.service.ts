@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { nanoid } from 'nanoid';
 import { BusinessException } from '~/@systems/exceptions';
-import { NSAudit, NSMaterial, NSProduction } from '~/common/enums';
+import { NSApproval, NSAudit, NSMaterial, NSProduction } from '~/common/enums';
 import {
   AuditEventRepo,
   InventoryLotRepo,
@@ -31,6 +31,7 @@ import {
   IssueMaterialRequestDto,
   ReturnMaterialRequestDto,
 } from './dto';
+import { ApprovalRequestService } from '../approval/approval-request.service';
 
 @Injectable()
 export class MaterialRequestService {
@@ -49,6 +50,7 @@ export class MaterialRequestService {
     private readonly productionOrderRepo: ProductionOrderRepo,
     @InjectRepo(AuditEventRepo)
     private readonly auditEventRepo: AuditEventRepo,
+    private readonly approvalRequestService: ApprovalRequestService,
   ) {}
 
   @DefTransaction()
@@ -194,12 +196,29 @@ export class MaterialRequestService {
       subjectId: request.id!,
       metadata: { requestNo: request.requestNo },
     });
+    await this.approvalRequestService.create({
+      approvalType: NSApproval.EType.MATERIAL_REQUEST,
+      subjectType: 'MATERIAL_REQUEST',
+      subjectId: request.id!,
+      payload: { requestNo: request.requestNo },
+    });
     return this.findById(request.id!);
   }
 
   @DefTransaction()
   async approve(id: string): Promise<MaterialRequestEntity> {
     const request = await this.lockRequest(id);
+    const pending = await this.approvalRequestService.findPendingBySubject({
+      approvalType: NSApproval.EType.MATERIAL_REQUEST,
+      subjectType: 'MATERIAL_REQUEST',
+      subjectId: request.id!,
+    });
+    if (!pending) {
+      throw new BusinessException(
+        `Material request "${request.requestNo}" has no pending approval`,
+      );
+    }
+    await this.approvalRequestService.approve(pending.id!);
     assertRequestTransition(
       request.status,
       NSMaterial.EMaterialRequestStatus.APPROVED,

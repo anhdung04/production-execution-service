@@ -65,7 +65,7 @@ export class MaterialRequestController {
   @DefPost(':id/approve', {
     summary: 'Approve material request (SUBMITTED → APPROVED)',
   })
-  @RequireScopes('material:manage')
+  @RequireScopes('material:approve')
   approve(@Param('id') id: string): Promise<MaterialRequestEntity> {
     return this.materialRequestService.approve(id);
   }

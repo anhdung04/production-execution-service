@@ -22,6 +22,7 @@ import {
   DispositionNonConformanceDto,
   ReleaseFinishedGoodDto,
   ReleaseQualityHoldDto,
+  RequestDeviationApprovalDto,
   StartQualityInspectionDto,
 } from './dto/quality.dto';
 import { QualityInspectionService } from './quality-inspection.service';
@@ -99,11 +100,26 @@ export class QualityInspectionController {
     return this.qualityInspectionService.createNonConformance(dto);
   }
 
+  @DefPost('non-conformances/:id/request-deviation', {
+    summary: 'Request supervisor approval for DEVIATION disposition',
+    bodyType: RequestDeviationApprovalDto,
+  })
+  @RequireScopes('quality:manage')
+  requestDeviationApproval(
+    @Param('id') id: string,
+    @Body() dto: RequestDeviationApprovalDto,
+  ) {
+    return this.qualityInspectionService.requestDeviationApproval(
+      id,
+      dto?.note,
+    );
+  }
+
   @DefPost('non-conformances/:id/disposition', {
     summary: 'Approve SCRAP / REWORK / DEVIATION disposition',
     bodyType: DispositionNonConformanceDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes('quality:approve')
   dispositionNonConformance(
     @Param('id') id: string,
     @Body() dto: DispositionNonConformanceDto,

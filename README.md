@@ -444,6 +444,42 @@ New columns on `material_transaction`: `exportStatus`, `exportedAt`,
 `erpDocumentRef`, `erpAckAt`, `exportError`, `erpReconciledAt`,
 `erpReconcileNote`. Audit actions: `ERP_MATERIAL_TXN_*`.
 
+### S18 approval workflow, RBAC roles, and audit query
+
+Generic **approval requests** (`approval_request`) with types:
+`MATERIAL_REQUEST`, `NC_DISPOSITION`, `BATCH_RECONCILE_OVERRIDE`,
+`RECIPE_ACTIVATION`. Status: `PENDING → APPROVED | REJECTED | CANCELLED`.
+
+**RBAC:** built-in roles (`MES_OPERATOR`, `MES_SUPERVISOR`, `MES_QUALITY`,
+`MES_ADMIN`) map to OAuth-style scopes when JWT carries a `role` claim
+(merged with explicit `scope`/`scopes`). New decision scopes:
+`material:approve`, `quality:approve`, `recipe:approve`, `production:approve`,
+`approval:read`, `approval:decide`, `audit:read`.
+
+Integrated flows:
+- Material request **submit** auto-creates approval; **approve** requires
+  `material:approve` and grants the linked approval.
+- Batch **force reconcile** requires prior approved
+  `BATCH_RECONCILE_OVERRIDE` (request via
+  `POST .../batches/:id/request-reconcile-override`).
+- NC **DEVIATION** disposition requires approved `NC_DISPOSITION` (request via
+  `POST .../non-conformances/:id/request-deviation`).
+
+Client APIs:
+
+| Method | Path | Scope |
+|--------|------|-------|
+| GET | `/api/client/approvals` | `approval:read` |
+| GET | `/api/client/approvals/:id` | `approval:read` |
+| POST | `/api/client/approvals/:id/approve` | `approval:decide` |
+| POST | `/api/client/approvals/:id/reject` | `approval:decide` |
+| POST | `/api/client/approvals/:id/cancel` | `approval:decide` |
+| GET | `/api/client/audit/events` | `audit:read` |
+
+Audit query supports filters by `action`, `subjectType`, `subjectId`,
+`actorId`, date range. Table `approval_request` deferred with S11–S17
+migrations.
+
 ---
 
 ## 4. Global Services (ShareModule)

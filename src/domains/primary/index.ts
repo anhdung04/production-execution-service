@@ -76,3 +76,5 @@ export * from './quality-hold/quality-hold.entity';
 export * from './quality-hold/quality-hold.repo';
 export * from './non-conformance/non-conformance.entity';
 export * from './non-conformance/non-conformance.repo';
+export * from './approval-request/approval-request.entity';
+export * from './approval-request/approval-request.repo';

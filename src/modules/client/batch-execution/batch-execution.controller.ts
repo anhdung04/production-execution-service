@@ -68,6 +68,21 @@ export class BatchExecutionController {
     return this.batchExecutionService.unhold(id);
   }
 
+  @DefPost(':id/request-reconcile-override', {
+    summary: 'Request supervisor approval for force reconcile',
+    bodyType: ReconcileBatchDto,
+  })
+  @RequireScopes('production:manage')
+  requestReconcileOverride(
+    @Param('id') id: string,
+    @Body() dto: ReconcileBatchDto,
+  ) {
+    return this.batchExecutionService.requestReconcileOverride(
+      id,
+      dto?.note ?? undefined,
+    );
+  }
+
   @DefPost(':id/reconcile', {
     summary: 'Reconcile COMPLETED batch (reported vs plan)',
     bodyType: ReconcileBatchDto,

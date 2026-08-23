@@ -210,3 +210,10 @@ export class ReleaseFinishedGoodDto {
   @IsString()
   note?: string;
 }
+
+export class RequestDeviationApprovalDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  note?: string;
+}

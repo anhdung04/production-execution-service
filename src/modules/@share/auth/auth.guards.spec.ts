@@ -8,6 +8,7 @@ import { Reflector } from '@nestjs/core';
 import { createHmac } from 'crypto';
 import { Request } from 'express';
 import { ClientAuthGuard } from './client-auth.guard';
+import { ClientPrincipal } from './auth.types';
 import { ErpTokenGuard } from './erp-token.guard';
 import { ScadaSignatureGuard } from './scada-signature.guard';
 import { ScopesGuard } from './scopes.guard';
@@ -53,6 +54,25 @@ describe('P0-D authentication guards', () => {
       sub: 'operator-1',
       scopes: ['outbox:read', 'outbox:manage'],
     });
+  });
+
+  it('merges role-based scopes when JWT carries role claim', async () => {
+    const jwtService = {
+      verifyAsync: jest.fn().mockResolvedValue({
+        sub: 'supervisor-1',
+        role: 'MES_SUPERVISOR',
+      }),
+    } as unknown as JwtService;
+    const request = {
+      headers: { authorization: 'Bearer signed-token' },
+    } as Partial<Request>;
+
+    await expect(
+      new ClientAuthGuard(jwtService).canActivate(createContext(request)),
+    ).resolves.toBe(true);
+    const principal = request.user as ClientPrincipal;
+    expect(principal.scopes).toContain('material:approve');
+    expect(principal.scopes).toContain('audit:read');
   });
 
   it('rejects a JWT without subject', async () => {

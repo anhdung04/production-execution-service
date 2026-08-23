@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { BusinessException } from '~/@systems/exceptions';
-import { NSAudit, NSProduction } from '~/common/enums';
+import { NSApproval, NSAudit, NSProduction } from '~/common/enums';
 import { AuditEventRepo, BatchRepo } from '~/domains/primary';
+import { ApprovalRequestService } from '../approval/approval-request.service';
 import {
   assertBatchTransition,
   assertCanClose,
@@ -17,6 +18,7 @@ export class BatchExecutionService {
     private readonly batchRepo: BatchRepo,
     @InjectRepo(AuditEventRepo)
     private readonly auditEventRepo: AuditEventRepo,
+    private readonly approvalRequestService: ApprovalRequestService,
   ) {}
 
   async getById(id: string) {
@@ -103,8 +105,38 @@ export class BatchExecutionService {
   }
 
   @DefTransaction()
+  async requestReconcileOverride(id: string, note?: string) {
+    const batch = await this.getById(id);
+    return this.approvalRequestService.create({
+      approvalType: NSApproval.EType.BATCH_RECONCILE_OVERRIDE,
+      subjectType: 'BATCH',
+      subjectId: batch.id!,
+      payload: {
+        batchNumber: batch.batchNumber,
+        planQty: Number(batch.planQty),
+        goodQty: Number(batch.goodQty),
+        rejectQty: Number(batch.rejectQty),
+        scrapQty: Number(batch.scrapQty),
+        note: note?.trim() || null,
+      },
+    });
+  }
+
+  @DefTransaction()
   async reconcile(id: string, dto: ReconcileBatchDto = {}) {
     const batch = await this.lockBatch(id);
+    if (dto.force === true) {
+      const approved = await this.approvalRequestService.findApprovedBySubject({
+        approvalType: NSApproval.EType.BATCH_RECONCILE_OVERRIDE,
+        subjectType: 'BATCH',
+        subjectId: batch.id!,
+      });
+      if (!approved) {
+        throw new BusinessException(
+          'Force reconcile requires an approved BATCH_RECONCILE_OVERRIDE request',
+        );
+      }
+    }
     assertCanReconcile({
       status: batch.status,
       planQty: Number(batch.planQty),

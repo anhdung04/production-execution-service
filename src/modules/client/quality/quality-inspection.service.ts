@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { DefTransaction, InjectRepo } from 'ape-nestjs-typeorm3-kit';
 import { nanoid } from 'nanoid';
 import { BusinessException } from '~/@systems/exceptions';
-import { NSAudit, NSMaterial, NSQuality } from '~/common/enums';
+import { NSApproval, NSAudit, NSMaterial, NSQuality } from '~/common/enums';
 import {
   AuditEventRepo,
   BatchRepo,
@@ -39,6 +39,7 @@ import {
   ReleaseQualityHoldDto,
   StartQualityInspectionDto,
 } from './dto/quality.dto';
+import { ApprovalRequestService } from '../approval/approval-request.service';
 
 @Injectable()
 export class QualityInspectionService {
@@ -65,6 +66,7 @@ export class QualityInspectionService {
     private readonly orderMaterialRepo: OrderMaterialRepo,
     @InjectRepo(AuditEventRepo)
     private readonly auditEventRepo: AuditEventRepo,
+    private readonly approvalRequestService: ApprovalRequestService,
   ) {}
 
   listByBatch(batchId: string): Promise<QualityInspectionEntity[]> {
@@ -413,6 +415,26 @@ export class QualityInspectionService {
   }
 
   @DefTransaction()
+  async requestDeviationApproval(id: string, note?: string) {
+    const nc = await this.nonConformanceRepo.findOne({ where: { id } });
+    if (!nc) {
+      throw new BusinessException(`Non-conformance "${id}" not found`);
+    }
+    return this.approvalRequestService.create({
+      approvalType: NSApproval.EType.NC_DISPOSITION,
+      subjectType: 'NON_CONFORMANCE',
+      subjectId: nc.id!,
+      payload: {
+        ncNo: nc.ncNo,
+        batchId: nc.batchId,
+        qty: Number(nc.qty),
+        uom: nc.uom,
+        note: note?.trim() || null,
+      },
+    });
+  }
+
+  @DefTransaction()
   async dispositionNonConformance(
     id: string,
     dto: DispositionNonConformanceDto,
@@ -427,6 +449,19 @@ export class QualityInspectionService {
       dispositionStatus: nc.dispositionStatus,
       note: dto.note,
     });
+
+    if (dto.disposition === NSQuality.EDisposition.DEVIATION) {
+      const approved = await this.approvalRequestService.findApprovedBySubject({
+        approvalType: NSApproval.EType.NC_DISPOSITION,
+        subjectType: 'NON_CONFORMANCE',
+        subjectId: nc.id!,
+      });
+      if (!approved) {
+        throw new BusinessException(
+          'DEVIATION disposition requires an approved NC_DISPOSITION request',
+        );
+      }
+    }
 
     nc.disposition = dto.disposition;
     nc.dispositionStatus = NSQuality.EDispositionStatus.APPROVED;

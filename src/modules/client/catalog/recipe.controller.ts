@@ -45,7 +45,7 @@ export class RecipeController {
   }
 
   @DefPost(':id/approve', { summary: 'Approve a DRAFT recipe' })
-  @RequireScopes('recipe:manage')
+  @RequireScopes('recipe:approve')
   approve(@Param('id') id: string) {
     return this.recipeService.approve(id);
   }
