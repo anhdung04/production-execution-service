@@ -17,10 +17,7 @@ import { ProductionOrderEntity } from '../production-order/production-order.enti
 @Index(['externalId', 'orderMaterialId'], { unique: true })
 @Index(['externalId'])
 @Index(['productionOrderId', 'createdDate'])
-@Index('UQ_material_transaction_batch_completion', ['batchId'], {
-  unique: true,
-  where: `"transactionType" = 'WIP_COMPLETION'`,
-})
+@Index(['batchId', 'transactionType'])
 export class MaterialTransactionEntity extends PrimaryBaseEntity {
   @ApiProperty()
   @Index()

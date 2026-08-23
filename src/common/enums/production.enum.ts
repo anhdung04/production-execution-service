@@ -9,9 +9,13 @@ export namespace NSProduction {
 
   export enum EBatchStatus {
     PLANNED = "PLANNED",
+    READY = "READY",
     DISPATCHED = "DISPATCHED",
     RUNNING = "RUNNING",
+    PAUSED = "PAUSED",
+    HOLD = "HOLD",
     COMPLETED = "COMPLETED",
+    CLOSED = "CLOSED",
     CANCELLED = "CANCELLED",
   }
 

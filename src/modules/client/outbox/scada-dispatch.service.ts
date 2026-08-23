@@ -167,12 +167,18 @@ export class ScadaDispatchService {
     order.scadaDispatchStatus = NSProduction.EDispatchStatus.SENT;
     await this.productionOrderRepo.save(order);
 
-    await this.batchRepo.update(
-      {
-        productionOrderId: orderId,
-        status: NSProduction.EBatchStatus.PLANNED,
-      },
-      { status: NSProduction.EBatchStatus.DISPATCHED },
-    );
+    // PLANNED or READY → DISPATCHED (S15 readiness gate before floor start)
+    await this.batchRepo
+      .createQueryBuilder()
+      .update()
+      .set({ status: NSProduction.EBatchStatus.DISPATCHED })
+      .where('productionOrderId = :orderId', { orderId })
+      .andWhere('status IN (:...statuses)', {
+        statuses: [
+          NSProduction.EBatchStatus.PLANNED,
+          NSProduction.EBatchStatus.READY,
+        ],
+      })
+      .execute();
   }
 }

@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   Column,
   Entity,
@@ -48,7 +48,31 @@ export class BatchEntity extends PrimaryBaseEntity {
   @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
   actualQty: number;
 
+  @ApiProperty({ example: 0, default: 0 })
+  @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
+  goodQty: number;
+
+  @ApiProperty({ example: 0, default: 0 })
+  @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
+  rejectQty: number;
+
+  @ApiProperty({ example: 0, default: 0 })
+  @Column({ type: 'decimal', precision: 18, scale: 6, default: 0 })
+  scrapQty: number;
+
   @ApiProperty({ example: 'PCS' })
   @Column({ type: 'varchar', length: 32 })
   uom: string;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'timestamptz', nullable: true })
+  reconciledAt?: Date | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'text', nullable: true })
+  reconcileNote?: string | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'timestamptz', nullable: true })
+  closedAt?: Date | null;
 }

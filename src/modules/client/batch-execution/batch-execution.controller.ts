@@ -1,0 +1,90 @@
+import { Body, Param, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import {
+  DefController,
+  DefGet,
+  DefPost,
+} from 'ape-nestjs-typeorm3-kit';
+import { BatchEntity } from '~/domains/primary';
+import {
+  ClientAuthGuard,
+  RequireScopes,
+  ScopesGuard,
+} from '~/modules/@share/auth';
+import { BatchExecutionService } from './batch-execution.service';
+import { ReconcileBatchDto } from './dto/reconcile-batch.dto';
+
+/**
+ * Shares the `batches` prefix with BatchScheduleController (`PATCH :id/assign`).
+ * Lifecycle routes use distinct path segments to avoid collisions.
+ */
+@DefController('batches')
+@UseGuards(ClientAuthGuard, ScopesGuard)
+@ApiBearerAuth('bearer')
+export class BatchExecutionController {
+  constructor(
+    private readonly batchExecutionService: BatchExecutionService,
+  ) {}
+
+  @DefGet(':id', { summary: 'Get batch detail (qty rollups + lifecycle)' })
+  @RequireScopes('production:manage')
+  getById(@Param('id') id: string): Promise<BatchEntity> {
+    return this.batchExecutionService.getById(id);
+  }
+
+  @DefPost(':id/ready', { summary: 'PLANNED → READY' })
+  @RequireScopes('production:manage')
+  ready(@Param('id') id: string): Promise<BatchEntity> {
+    return this.batchExecutionService.ready(id);
+  }
+
+  @DefPost(':id/start', { summary: 'DISPATCHED → RUNNING' })
+  @RequireScopes('production:manage')
+  start(@Param('id') id: string): Promise<BatchEntity> {
+    return this.batchExecutionService.start(id);
+  }
+
+  @DefPost(':id/pause', { summary: 'RUNNING → PAUSED' })
+  @RequireScopes('production:manage')
+  pause(@Param('id') id: string): Promise<BatchEntity> {
+    return this.batchExecutionService.pause(id);
+  }
+
+  @DefPost(':id/resume', { summary: 'PAUSED → RUNNING' })
+  @RequireScopes('production:manage')
+  resume(@Param('id') id: string): Promise<BatchEntity> {
+    return this.batchExecutionService.resume(id);
+  }
+
+  @DefPost(':id/hold', { summary: 'RUNNING|PAUSED → HOLD' })
+  @RequireScopes('production:manage')
+  hold(@Param('id') id: string): Promise<BatchEntity> {
+    return this.batchExecutionService.hold(id);
+  }
+
+  @DefPost(':id/unhold', { summary: 'HOLD → RUNNING' })
+  @RequireScopes('production:manage')
+  unhold(@Param('id') id: string): Promise<BatchEntity> {
+    return this.batchExecutionService.unhold(id);
+  }
+
+  @DefPost(':id/reconcile', {
+    summary: 'Reconcile COMPLETED batch (reported vs plan)',
+    bodyType: ReconcileBatchDto,
+  })
+  @RequireScopes('production:manage')
+  reconcile(
+    @Param('id') id: string,
+    @Body() dto: ReconcileBatchDto,
+  ): Promise<BatchEntity> {
+    return this.batchExecutionService.reconcile(id, dto ?? {});
+  }
+
+  @DefPost(':id/close', {
+    summary: 'COMPLETED + reconciled → CLOSED',
+  })
+  @RequireScopes('production:manage')
+  close(@Param('id') id: string): Promise<BatchEntity> {
+    return this.batchExecutionService.close(id);
+  }
+}

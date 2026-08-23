@@ -22,8 +22,10 @@ import {
 } from '~/domains/primary';
 import {
   addActualQty,
-  assertBatchCanComplete,
+  assertBatchCanAcceptOutput,
+  assertBatchCanFinalComplete,
   assertOrderCanComplete,
+  isFinalCompletion,
   resolveProductMaterial,
   shouldCompleteOrder,
 } from '~/modules/client/production/domain/apply-completion';
@@ -67,6 +69,10 @@ export class BatchCompletionService {
   async accept(
     dto: AcceptBatchCompletionDto,
   ): Promise<AcceptBatchCompletionResponseDto> {
+    const isFinal = isFinalCompletion(dto.isFinal);
+    const rejectQty = Number(dto.rejectQty ?? 0);
+    const scrapQty = Number(dto.scrapQty ?? 0);
+
     const reservation =
       await this.idempotencyRequestRepo.reserve<AcceptBatchCompletionResponseDto>(
         {
@@ -99,15 +105,10 @@ export class BatchCompletionService {
         `Batch "${dto.batchNumber}" not found on order "${dto.orderNo}"`,
       );
     }
-    assertBatchCanComplete(batch.status);
-
-    const existingFgLot = await this.finishedGoodLotRepo.findByBatchId(
-      batch.id!,
-    );
-    if (existingFgLot) {
-      throw new BusinessException(
-        `Finished good lot already exists for batch "${batch.batchNumber}"`,
-      );
+    if (isFinal) {
+      assertBatchCanFinalComplete(batch.status);
+    } else {
+      assertBatchCanAcceptOutput(batch.status);
     }
 
     const materials = await this.orderMaterialRepo.findForUpdateByOrder(
@@ -158,89 +159,120 @@ export class BatchCompletionService {
       product.id,
       dto.qty,
     );
-    const batchActualQty =
-      await this.batchRepo.completeWithActualQtyIncrement(batch.id!, dto.qty);
-    batch.actualQty = batchActualQty;
-    batch.status = NSProduction.EBatchStatus.COMPLETED;
-    const scheduleCompleted =
-      await this.productionScheduleRepo.updateBatchStatusAtomic(
-        batch.id!,
-        NSProduction.EScheduleStatus.RELEASED,
-        NSProduction.EScheduleStatus.COMPLETED,
-      );
-    if (!scheduleCompleted) {
-      throw new BusinessException(
-        `Batch "${batch.batchNumber}" does not have a RELEASED schedule`,
-      );
-    }
-
-    const finishedGoodLot = await this.finishedGoodLotRepo.save({
-      productionOrderId: order.id!,
-      batchId: batch.id!,
-      orderMaterialId: product.id,
-      itemId: product.itemId,
-      itemCode: product.itemCode,
-      lotNumber: finishedLotNumber,
-      qty: dto.qty,
-      uom: dto.uom,
-      materialTransactionId: txn.id!,
-      producedAt: completedAt,
-    });
-
-    const inputLots = await this.batchMaterialLotRepo.findByBatchId(batch.id!);
-    const genealogyEdges = scaleGenealogyQtys(
-      finishedGoodLot.id!,
-      finishedLotNumber,
-      product.itemId,
-      inputLots.map((lot) => ({
-        id: lot.id!,
-        lotNumber: lot.lotNumber,
-        itemId: lot.itemId,
-        itemCode: lot.itemCode,
-        qty: Number(lot.qty),
-        uom: lot.uom,
-      })),
+    const outputQtys = await this.batchRepo.addOutputQty(
+      batch.id!,
+      dto.qty,
+      rejectQty,
+      scrapQty,
     );
-    if (genealogyEdges.length > 0) {
-      await this.lotGenealogyRepo.saves(genealogyEdges);
-    }
+    batch.actualQty = outputQtys.actualQty;
+    batch.goodQty = outputQtys.goodQty;
+    batch.rejectQty = outputQtys.rejectQty;
+    batch.scrapQty = outputQtys.scrapQty;
 
-    const existingFgInventory = await this.inventoryLotRepo.findOne({
-      where: {
-        itemId: product.itemId,
-        lotNumber: finishedLotNumber,
-        locationCode: '',
-      },
-    });
-    if (!existingFgInventory) {
-      await this.inventoryLotRepo.save({
+    let finishedGoodLotId: string | null = null;
+    let genealogyEdgeCount = 0;
+
+    if (isFinal) {
+      const existingFgLot = await this.finishedGoodLotRepo.findByBatchId(
+        batch.id!,
+      );
+      if (existingFgLot) {
+        throw new BusinessException(
+          `Finished good lot already exists for batch "${batch.batchNumber}"`,
+        );
+      }
+
+      await this.batchRepo.markCompleted(batch.id!);
+      batch.status = NSProduction.EBatchStatus.COMPLETED;
+
+      const scheduleCompleted =
+        await this.productionScheduleRepo.updateBatchStatusAtomic(
+          batch.id!,
+          NSProduction.EScheduleStatus.RELEASED,
+          NSProduction.EScheduleStatus.COMPLETED,
+        );
+      if (!scheduleCompleted) {
+        throw new BusinessException(
+          `Batch "${batch.batchNumber}" does not have a RELEASED schedule`,
+        );
+      }
+
+      const finishedGoodLot = await this.finishedGoodLotRepo.save({
+        productionOrderId: order.id!,
+        batchId: batch.id!,
+        orderMaterialId: product.id,
         itemId: product.itemId,
         itemCode: product.itemCode,
         lotNumber: finishedLotNumber,
-        qtyOnHand: dto.qty,
-        qtyReserved: 0,
+        qty: outputQtys.goodQty,
         uom: dto.uom,
-        locationCode: '',
-        expiryDate: null,
-        status: NSMaterial.EInventoryLotStatus.AVAILABLE,
-        isActive: true,
+        materialTransactionId: txn.id!,
+        producedAt: completedAt,
       });
-    } else {
-      await this.inventoryLotRepo.returnToOnHand(
-        existingFgInventory.id!,
-        dto.qty,
+      finishedGoodLotId = finishedGoodLot.id!;
+
+      const inputLots = await this.batchMaterialLotRepo.findByBatchId(
+        batch.id!,
       );
+      const genealogyEdges = scaleGenealogyQtys(
+        finishedGoodLot.id!,
+        finishedLotNumber,
+        product.itemId,
+        inputLots.map((lot) => ({
+          id: lot.id!,
+          lotNumber: lot.lotNumber,
+          itemId: lot.itemId,
+          itemCode: lot.itemCode,
+          qty: Number(lot.qty),
+          uom: lot.uom,
+        })),
+      );
+      genealogyEdgeCount = genealogyEdges.length;
+      if (genealogyEdges.length > 0) {
+        await this.lotGenealogyRepo.saves(genealogyEdges);
+      }
+
+      const existingFgInventory = await this.inventoryLotRepo.findOne({
+        where: {
+          itemId: product.itemId,
+          lotNumber: finishedLotNumber,
+          locationCode: '',
+        },
+      });
+      if (!existingFgInventory) {
+        await this.inventoryLotRepo.save({
+          itemId: product.itemId,
+          itemCode: product.itemCode,
+          lotNumber: finishedLotNumber,
+          qtyOnHand: outputQtys.goodQty,
+          qtyReserved: 0,
+          uom: dto.uom,
+          locationCode: '',
+          expiryDate: null,
+          status: NSMaterial.EInventoryLotStatus.AVAILABLE,
+          isActive: true,
+        });
+      } else {
+        await this.inventoryLotRepo.returnToOnHand(
+          existingFgInventory.id!,
+          outputQtys.goodQty,
+        );
+      }
     }
 
     const allBatches = await this.batchRepo.find({
       where: { productionOrderId: order.id! },
     });
+    // Reflect this batch's in-memory status for order completion check
+    const batchStatuses = allBatches.map((b) =>
+      b.id === batch.id
+        ? { id: b.id!, status: batch.status }
+        : { id: b.id!, status: b.status },
+    );
+
     let orderStatus = order.status;
-    if (
-      shouldCompleteOrder(
-        allBatches.map((b) => ({ id: b.id!, status: b.status })),
-      )
-    ) {
+    if (isFinal && shouldCompleteOrder(batchStatuses)) {
       order.status = NSProduction.EOrderStatus.COMPLETED;
       order.completedAt = completedAt;
       await this.productionOrderRepo.save(order);
@@ -256,7 +288,11 @@ export class BatchCompletionService {
       batchId: batch.id!,
       batchNumber: batch.batchNumber,
       batchStatus: batch.status,
-      batchActualQty,
+      batchActualQty: outputQtys.actualQty,
+      batchGoodQty: outputQtys.goodQty,
+      batchRejectQty: outputQtys.rejectQty,
+      batchScrapQty: outputQtys.scrapQty,
+      isFinal,
       transactionId: txn.id!,
       orderMaterialId: product.id,
       productActualQty,
@@ -264,61 +300,95 @@ export class BatchCompletionService {
     };
 
     await this.idempotencyRequestRepo.complete(reservation.id, response);
-    await this.auditEventRepo.record({
-      action: NSAudit.EAction.BATCH_COMPLETED,
-      subjectType: 'BATCH',
-      subjectId: batch.id!,
-      externalId: dto.externalId,
-      metadata: {
-        productionOrderId: order.id!,
-        orderNo: order.orderNo,
-        batchNumber: batch.batchNumber,
-        transactionId: txn.id!,
-        qty: dto.qty,
-        uom: dto.uom,
-        lotNumber: finishedLotNumber,
-        finishedGoodLotId: finishedGoodLot.id!,
-        operatorId: dto.operatorId ?? null,
-        orderStatus,
-      },
-    });
-    await this.auditEventRepo.record({
-      action: NSAudit.EAction.FINISHED_GOOD_LOT_CREATED,
-      subjectType: 'FINISHED_GOOD_LOT',
-      subjectId: finishedGoodLot.id!,
-      externalId: dto.externalId,
-      metadata: {
-        productionOrderId: order.id!,
-        batchId: batch.id!,
-        lotNumber: finishedLotNumber,
-        qty: dto.qty,
-        uom: dto.uom,
-        genealogyEdgeCount: genealogyEdges.length,
-      },
-    });
-    if (genealogyEdges.length > 0) {
+
+    if (isFinal) {
       await this.auditEventRepo.record({
-        action: NSAudit.EAction.GENEALOGY_BUILT,
-        subjectType: 'FINISHED_GOOD_LOT',
-        subjectId: finishedGoodLot.id!,
+        action: NSAudit.EAction.BATCH_COMPLETED,
+        subjectType: 'BATCH',
+        subjectId: batch.id!,
         externalId: dto.externalId,
         metadata: {
-          batchId: batch.id!,
+          productionOrderId: order.id!,
+          orderNo: order.orderNo,
+          batchNumber: batch.batchNumber,
+          transactionId: txn.id!,
+          qty: dto.qty,
+          rejectQty,
+          scrapQty,
+          goodQtyTotal: outputQtys.goodQty,
+          uom: dto.uom,
           lotNumber: finishedLotNumber,
-          edgeCount: genealogyEdges.length,
+          finishedGoodLotId,
+          operatorId: dto.operatorId ?? null,
+          orderStatus,
+          isFinal: true,
+        },
+      });
+      if (finishedGoodLotId) {
+        await this.auditEventRepo.record({
+          action: NSAudit.EAction.FINISHED_GOOD_LOT_CREATED,
+          subjectType: 'FINISHED_GOOD_LOT',
+          subjectId: finishedGoodLotId,
+          externalId: dto.externalId,
+          metadata: {
+            productionOrderId: order.id!,
+            batchId: batch.id!,
+            lotNumber: finishedLotNumber,
+            qty: outputQtys.goodQty,
+            uom: dto.uom,
+            genealogyEdgeCount,
+          },
+        });
+      }
+      if (genealogyEdgeCount > 0 && finishedGoodLotId) {
+        await this.auditEventRepo.record({
+          action: NSAudit.EAction.GENEALOGY_BUILT,
+          subjectType: 'FINISHED_GOOD_LOT',
+          subjectId: finishedGoodLotId,
+          externalId: dto.externalId,
+          metadata: {
+            batchId: batch.id!,
+            lotNumber: finishedLotNumber,
+            edgeCount: genealogyEdgeCount,
+          },
+        });
+      }
+    } else {
+      await this.auditEventRepo.record({
+        action: NSAudit.EAction.BATCH_OUTPUT_RECORDED,
+        subjectType: 'BATCH',
+        subjectId: batch.id!,
+        externalId: dto.externalId,
+        metadata: {
+          productionOrderId: order.id!,
+          orderNo: order.orderNo,
+          batchNumber: batch.batchNumber,
+          transactionId: txn.id!,
+          qty: dto.qty,
+          rejectQty,
+          scrapQty,
+          goodQtyTotal: outputQtys.goodQty,
+          uom: dto.uom,
+          operatorId: dto.operatorId ?? null,
+          isFinal: false,
+          batchStatus: batch.status,
         },
       });
     }
+
     return response;
   }
 
   private hashRequest(dto: AcceptBatchCompletionDto): string {
     return hashIdempotencyPayload({
-      version: 1,
+      version: 2,
       orderNo: dto.orderNo,
       batchNumber: dto.batchNumber,
       completedAt: new Date(dto.completedAt).toISOString(),
       qty: Number(dto.qty),
+      rejectQty: Number(dto.rejectQty ?? 0),
+      scrapQty: Number(dto.scrapQty ?? 0),
+      isFinal: isFinalCompletion(dto.isFinal),
       uom: dto.uom,
       lotNumber: dto.lotNumber ?? null,
       operatorId: dto.operatorId ?? null,

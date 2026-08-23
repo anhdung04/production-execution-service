@@ -311,8 +311,11 @@ Item.lotControlled (RAW/CONSUMABLE default true; SEMI/FG false unless set)
       → resolve InventoryLot + assertLotConsumable
       → deduct on-hand only when no active material prep (S13 already issued)
       → upsert BatchMaterialLot (increment qty on repeat same lot)
-  → SCADA WIP_COMPLETION (S9)
-      → FinishedGoodLot (one per batch; lot from dto or `${finishedLotNumber|orderNo}-${batchNumber}`)
+  → SCADA WIP_COMPLETION (S9 / S15)
+      → partial (`isFinal=false`): WIP_COMPLETION ledger only; stay RUNNING
+      → final (`isFinal=true`, default): FinishedGoodLot (one per batch;
+        lot from dto or `${finishedLotNumber|orderNo}-${batchNumber}`;
+        qty = cumulative goodQty)
       → LotGenealogy edges (input BatchMaterialLot qtys copied 1:1)
       → InventoryLot for FG output (AVAILABLE)
 ```
@@ -332,6 +335,51 @@ Database migrations for S14 tables/columns (`item.lotControlled`, inventory lot
 status/expiry, `batch_material_lot`, `finished_good_lot`, `lot_genealogy`) remain
 deferred with S11–S13; use schema sync in development or add migrations before
 production.
+
+### S15 batch execution and reconciliation
+
+Batch lifecycle beyond the earlier PLANNED → DISPATCHED → RUNNING → COMPLETED
+path:
+
+```text
+PLANNED → READY → DISPATCHED → RUNNING ⇄ PAUSED
+                              RUNNING|PAUSED → HOLD → RUNNING (unhold)
+                              RUNNING → COMPLETED → CLOSED
+                              (+ CANCELLED where already used)
+```
+
+Partial completions (`isFinal=false`) increment `goodQty` / `rejectQty` /
+`scrapQty` and `actualQty` (good only), write `WIP_COMPLETION` ledger rows, and
+**stay RUNNING**. Finished-good lot + genealogy are created only on
+**final** completion (`isFinal=true`, default for backward compatibility).
+The unique index `UQ_material_transaction_batch_completion` (one
+WIP_COMPLETION per batch) is **removed**; idempotency remains
+`(externalId, orderMaterialId)`.
+
+Reconcile requires COMPLETED and `good+reject+scrap >= planQty` (or
+`force=true` with a note). Close requires COMPLETED + `reconciledAt` → CLOSED.
+Order completion treats batches in COMPLETED **or** CLOSED as done.
+SCADA dispatch advances batches in PLANNED **or** READY to DISPATCHED.
+
+Client APIs (scope `production:manage`, shared `/api/client/batches` prefix
+with schedule assign):
+
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/api/client/batches/:id` | Detail + qty rollups |
+| POST | `/api/client/batches/:id/ready` | PLANNED → READY |
+| POST | `/api/client/batches/:id/start` | DISPATCHED → RUNNING |
+| POST | `/api/client/batches/:id/pause` | RUNNING → PAUSED |
+| POST | `/api/client/batches/:id/resume` | PAUSED → RUNNING |
+| POST | `/api/client/batches/:id/hold` | RUNNING\|PAUSED → HOLD |
+| POST | `/api/client/batches/:id/unhold` | HOLD → RUNNING |
+| POST | `/api/client/batches/:id/reconcile` | Body `{ note?, force? }` |
+| POST | `/api/client/batches/:id/close` | COMPLETED + reconciled → CLOSED |
+
+Database migrations for new batch columns (`goodQty`, `rejectQty`, `scrapQty`,
+`reconciledAt`, `reconcileNote`, `closedAt`) and dropping
+`UQ_material_transaction_batch_completion` remain deferred with S11–S14; use
+schema sync in development or add migrations before production.
 
 ---
 

@@ -1,6 +1,11 @@
 import { BusinessException } from '~/@systems/exceptions';
 import { NSProduction } from '~/common/enums';
 
+const TERMINAL_BATCH_STATUSES: NSProduction.EBatchStatus[] = [
+  NSProduction.EBatchStatus.COMPLETED,
+  NSProduction.EBatchStatus.CLOSED,
+];
+
 export function assertOrderCanComplete(
   status: NSProduction.EOrderStatus,
 ): void {
@@ -11,6 +16,28 @@ export function assertOrderCanComplete(
   }
 }
 
+/** Output (partial or final) is only accepted while the batch is RUNNING. */
+export function assertBatchCanAcceptOutput(
+  status: NSProduction.EBatchStatus,
+): void {
+  if (status !== NSProduction.EBatchStatus.RUNNING) {
+    throw new BusinessException(
+      `Batch cannot accept output from status "${status}" (expected RUNNING)`,
+    );
+  }
+}
+
+/** Final completion also requires RUNNING (then transitions to COMPLETED). */
+export function assertBatchCanFinalComplete(
+  status: NSProduction.EBatchStatus,
+): void {
+  assertBatchCanAcceptOutput(status);
+}
+
+/**
+ * @deprecated Prefer assertBatchCanAcceptOutput / assertBatchCanFinalComplete.
+ * Kept for callers that still expect the "already COMPLETED" message.
+ */
 export function assertBatchCanComplete(
   status: NSProduction.EBatchStatus,
 ): void {
@@ -19,11 +46,16 @@ export function assertBatchCanComplete(
       'Batch is already COMPLETED (one completion per batch)',
     );
   }
-  if (status !== NSProduction.EBatchStatus.RUNNING) {
+  if (
+    status === NSProduction.EBatchStatus.CLOSED ||
+    status === NSProduction.EBatchStatus.PAUSED ||
+    status === NSProduction.EBatchStatus.HOLD
+  ) {
     throw new BusinessException(
       `Batch cannot be completed from status "${status}" (expected RUNNING)`,
     );
   }
+  assertBatchCanAcceptOutput(status);
 }
 
 export interface CompletableProductLine {
@@ -66,13 +98,44 @@ export function addActualQty(
   return Number(currentActualQty) + Number(outputQty);
 }
 
+export function addRejectQty(
+  currentRejectQty: number,
+  rejectQty: number,
+): number {
+  if (rejectQty < 0) {
+    throw new BusinessException('Reject qty must be >= 0');
+  }
+  return Number(currentRejectQty) + Number(rejectQty);
+}
+
+export function addScrapQty(
+  currentScrapQty: number,
+  scrapQty: number,
+): number {
+  if (scrapQty < 0) {
+    throw new BusinessException('Scrap qty must be >= 0');
+  }
+  return Number(currentScrapQty) + Number(scrapQty);
+}
+
+export function reportedOutputQty(
+  goodQty: number,
+  rejectQty: number,
+  scrapQty: number,
+): number {
+  return Number(goodQty) + Number(rejectQty) + Number(scrapQty);
+}
+
+/** Order is complete when every batch is COMPLETED or CLOSED. */
 export function shouldCompleteOrder(
   batches: Array<{ status: NSProduction.EBatchStatus }>,
 ): boolean {
   if (batches.length === 0) {
     return false;
   }
-  return batches.every(
-    (b) => b.status === NSProduction.EBatchStatus.COMPLETED,
-  );
+  return batches.every((b) => TERMINAL_BATCH_STATUSES.includes(b.status));
+}
+
+export function isFinalCompletion(isFinal?: boolean): boolean {
+  return isFinal !== false;
 }
