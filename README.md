@@ -420,6 +420,30 @@ Client APIs (scope `quality:manage`):
 New tables/columns (`quality_*`, `non_conformance`, `batch.qcStatus`,
 `finished_good_lot.qcStatus`) remain deferred with S11–S15 migrations.
 
+### S17 ERP material transaction ack / reconcile
+
+Material ledger rows (`material_transaction`) now track ERP export lifecycle:
+
+```text
+PENDING → EXPORTED → ACKNOWLEDGED → RECONCILED
+              ↘ FAILED → (retry) → PENDING
+```
+
+- **Pull** (`GET /api/publics/erp/material-transactions`) defaults to
+  `claim=true`, returning only `PENDING`/`FAILED` rows and marking them
+  `EXPORTED`. Use `claim=false` for read-only snapshots; optional
+  `exportStatus` filter.
+- **Ack** (`POST .../ack`) — ERP confirms inventory posting (`EXPORTED →
+  ACKNOWLEDGED`) with optional `erpDocumentRef` per row.
+- **Fail** (`POST .../fail`) — posting error (`EXPORTED → FAILED`).
+- **Reconcile** (`POST .../reconcile`) — close loop (`ACKNOWLEDGED →
+  RECONCILED`).
+- **Retry** (`POST .../retry`) — ops reset `FAILED → PENDING`.
+
+New columns on `material_transaction`: `exportStatus`, `exportedAt`,
+`erpDocumentRef`, `erpAckAt`, `exportError`, `erpReconciledAt`,
+`erpReconcileNote`. Audit actions: `ERP_MATERIAL_TXN_*`.
+
 ---
 
 ## 4. Global Services (ShareModule)

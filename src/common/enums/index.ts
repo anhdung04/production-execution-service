@@ -6,4 +6,5 @@ export * from './material.enum';
 export * from './outbox.enum';
 export * from './audit.enum';
 export * from './quality.enum';
+export * from './erp.enum';
 

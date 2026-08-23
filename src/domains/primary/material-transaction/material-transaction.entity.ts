@@ -6,7 +6,7 @@ import {
   JoinColumn,
   ManyToOne,
 } from 'typeorm';
-import { NSProduction } from '~/common/enums';
+import { NSProduction, NSErp } from '~/common/enums';
 import { PrimaryBaseEntity } from '~/domains/primary/primary-base.entity';
 import { BatchEntity } from '../batch/batch.entity';
 import { ItemEntity } from '../item/item.entity';
@@ -90,4 +90,40 @@ export class MaterialTransactionEntity extends PrimaryBaseEntity {
   @ApiPropertyOptional()
   @Column({ type: 'varchar', length: 64, nullable: true })
   operatorId?: string | null;
+
+  @ApiProperty({
+    enum: NSErp.EMaterialTransactionExportStatus,
+    default: NSErp.EMaterialTransactionExportStatus.PENDING,
+  })
+  @Index()
+  @Column({
+    type: 'varchar',
+    length: 32,
+    default: NSErp.EMaterialTransactionExportStatus.PENDING,
+  })
+  exportStatus: NSErp.EMaterialTransactionExportStatus;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'timestamptz', nullable: true })
+  exportedAt?: Date | null;
+
+  @ApiPropertyOptional({ description: 'ERP inventory posting document reference' })
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  erpDocumentRef?: string | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'timestamptz', nullable: true })
+  erpAckAt?: Date | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'text', nullable: true })
+  exportError?: string | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'timestamptz', nullable: true })
+  erpReconciledAt?: Date | null;
+
+  @ApiPropertyOptional()
+  @Column({ type: 'text', nullable: true })
+  erpReconcileNote?: string | null;
 }
