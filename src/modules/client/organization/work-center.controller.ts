@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { CreateWorkCenterDto, ListWorkCentersQueryDto } from './dto';
 import { WorkCenterService } from './work-center.service';
@@ -24,13 +25,13 @@ export class WorkCenterController {
     summary: 'Create work center',
     bodyType: CreateWorkCenterDto,
   })
-  @RequireScopes('organization:manage')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.MANAGE)
   create(@Body() dto: CreateWorkCenterDto): Promise<WorkCenterEntity> {
     return this.workCenterService.create(dto);
   }
 
   @DefGet('', { summary: 'List work centers' })
-  @RequireScopes('organization:read')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.VIEW)
   findAll(
     @Query() query: ListWorkCentersQueryDto,
   ): Promise<WorkCenterEntity[]> {

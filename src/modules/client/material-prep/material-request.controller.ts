@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   AllocateMaterialRequestDto,
@@ -32,7 +33,7 @@ export class MaterialRequestController {
     summary: 'Create DRAFT material request from production order ING lines',
     bodyType: CreateMaterialRequestFromOrderDto,
   })
-  @RequireScopes('material:manage')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.MANAGE)
   createFromOrder(
     @Param('orderId') orderId: string,
     @Body() dto: CreateMaterialRequestFromOrderDto,
@@ -41,7 +42,7 @@ export class MaterialRequestController {
   }
 
   @DefGet('', { summary: 'List material requests by production order' })
-  @RequireScopes('material:read')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.VIEW)
   findByProductionOrder(
     @Query() query: ListMaterialRequestsQueryDto,
   ): Promise<MaterialRequestEntity[]> {
@@ -51,13 +52,13 @@ export class MaterialRequestController {
   }
 
   @DefGet(':id', { summary: 'Get material request detail' })
-  @RequireScopes('material:read')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.VIEW)
   findById(@Param('id') id: string): Promise<MaterialRequestEntity> {
     return this.materialRequestService.findById(id);
   }
 
   @DefPost(':id/submit', { summary: 'Submit material request (DRAFT → SUBMITTED)' })
-  @RequireScopes('material:manage')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.MANAGE)
   submit(@Param('id') id: string): Promise<MaterialRequestEntity> {
     return this.materialRequestService.submit(id);
   }
@@ -65,7 +66,7 @@ export class MaterialRequestController {
   @DefPost(':id/approve', {
     summary: 'Approve material request (SUBMITTED → APPROVED)',
   })
-  @RequireScopes('material:approve')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.APPROVE)
   approve(@Param('id') id: string): Promise<MaterialRequestEntity> {
     return this.materialRequestService.approve(id);
   }
@@ -73,7 +74,7 @@ export class MaterialRequestController {
   @DefPost(':id/cancel', {
     summary: 'Cancel material request (DRAFT|SUBMITTED → CANCELLED)',
   })
-  @RequireScopes('material:manage')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.MANAGE)
   cancel(@Param('id') id: string): Promise<MaterialRequestEntity> {
     return this.materialRequestService.cancel(id);
   }
@@ -82,7 +83,7 @@ export class MaterialRequestController {
     summary: 'Allocate inventory lots to approved request lines',
     bodyType: AllocateMaterialRequestDto,
   })
-  @RequireScopes('material:manage')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.MANAGE)
   allocate(
     @Param('id') id: string,
     @Body() dto: AllocateMaterialRequestDto,
@@ -94,7 +95,7 @@ export class MaterialRequestController {
     summary: 'Issue reserved allocations to production',
     bodyType: IssueMaterialRequestDto,
   })
-  @RequireScopes('material:manage')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.MANAGE)
   issue(
     @Param('id') id: string,
     @Body() dto: IssueMaterialRequestDto,
@@ -106,7 +107,7 @@ export class MaterialRequestController {
     summary: 'Return issued material to inventory',
     bodyType: ReturnMaterialRequestDto,
   })
-  @RequireScopes('material:manage')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.MANAGE)
   returnQty(
     @Param('id') id: string,
     @Body() dto: ReturnMaterialRequestDto,
@@ -117,7 +118,7 @@ export class MaterialRequestController {
   @DefPost(':id/close', {
     summary: 'Close approved material request (no RESERVED left)',
   })
-  @RequireScopes('material:manage')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.MANAGE)
   close(@Param('id') id: string): Promise<MaterialRequestEntity> {
     return this.materialRequestService.close(id);
   }

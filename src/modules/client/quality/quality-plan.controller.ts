@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   AddQualityPlanCharacteristicsDto,
@@ -24,7 +25,7 @@ export class QualityPlanController {
   constructor(private readonly qualityPlanService: QualityPlanService) {}
 
   @DefGet(':id', { summary: 'Get quality plan with characteristics' })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   getById(@Param('id') id: string): Promise<QualityPlanEntity> {
     return this.qualityPlanService.getById(id);
   }
@@ -33,7 +34,7 @@ export class QualityPlanController {
     summary: 'Create quality plan',
     bodyType: CreateQualityPlanDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   create(@Body() dto: CreateQualityPlanDto): Promise<QualityPlanEntity> {
     return this.qualityPlanService.create(dto);
   }
@@ -42,7 +43,7 @@ export class QualityPlanController {
     summary: 'Add characteristics to DRAFT plan',
     bodyType: AddQualityPlanCharacteristicsDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   addCharacteristics(
     @Param('id') id: string,
     @Body() dto: AddQualityPlanCharacteristicsDto,
@@ -51,7 +52,7 @@ export class QualityPlanController {
   }
 
   @DefPost(':id/activate', { summary: 'Activate quality plan for item' })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   activate(@Param('id') id: string): Promise<QualityPlanEntity> {
     return this.qualityPlanService.activate(id);
   }

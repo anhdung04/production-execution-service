@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   CreateInventoryLotDto,
@@ -27,13 +28,13 @@ export class InventoryLotController {
     summary: 'Create inventory lot',
     bodyType: CreateInventoryLotDto,
   })
-  @RequireScopes('material:manage')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.MANAGE)
   create(@Body() dto: CreateInventoryLotDto): Promise<InventoryLotEntity> {
     return this.inventoryLotService.create(dto);
   }
 
   @DefGet('', { summary: 'List inventory lots' })
-  @RequireScopes('material:read')
+  @RequireScopes(PERMISSION_CODES.MATERIAL.VIEW)
   findAll(
     @Query() query: ListInventoryLotsQueryDto,
   ): Promise<InventoryLotEntity[]> {

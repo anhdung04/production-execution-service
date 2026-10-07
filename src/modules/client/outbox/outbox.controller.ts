@@ -5,6 +5,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   ListOutboxQueryDto,
@@ -31,7 +32,7 @@ export class OutboxController {
   @DefGet('', {
     summary: 'List outbox delivery state for operations',
   })
-  @RequireScopes('outbox:read')
+  @RequireScopes(PERMISSION_CODES.OUTBOX.VIEW)
   list(
     @Query() query: ListOutboxQueryDto,
   ): Promise<ListOutboxResponseDto> {
@@ -41,7 +42,7 @@ export class OutboxController {
   @DefPost('process', {
     summary: 'Claim and process available outbox messages',
   })
-  @RequireScopes('outbox:manage')
+  @RequireScopes(PERMISSION_CODES.OUTBOX.MANAGE)
   async process(
     @Query() query: ProcessOutboxQueryDto,
   ): Promise<ProcessOutboxResponseDto> {
@@ -51,7 +52,7 @@ export class OutboxController {
   @DefPost(':id/retry', {
     summary: 'Retry a failed or dead-lettered outbox message',
   })
-  @RequireScopes('outbox:manage')
+  @RequireScopes(PERMISSION_CODES.OUTBOX.MANAGE)
   retry(@Param() params: OutboxIdParamDto): Promise<RetryOutboxResponseDto> {
     return this.outboxOperationsService.retry(params.id);
   }

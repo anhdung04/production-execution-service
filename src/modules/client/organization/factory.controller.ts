@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { CreateFactoryDto, ListFactoriesQueryDto } from './dto';
 import { FactoryService } from './factory.service';
@@ -21,13 +22,13 @@ export class FactoryController {
   constructor(private readonly factoryService: FactoryService) {}
 
   @DefPost('', { summary: 'Create factory', bodyType: CreateFactoryDto })
-  @RequireScopes('organization:manage')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.MANAGE)
   create(@Body() dto: CreateFactoryDto): Promise<FactoryEntity> {
     return this.factoryService.create(dto);
   }
 
   @DefGet('', { summary: 'List factories' })
-  @RequireScopes('organization:read')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.VIEW)
   findAll(@Query() query: ListFactoriesQueryDto): Promise<FactoryEntity[]> {
     return this.factoryService.findAll(query);
   }

@@ -6,6 +6,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { CreateProductionScheduleDto } from './dto';
 import { SchedulingService } from './scheduling.service';
@@ -20,7 +21,7 @@ export class ProductionScheduleController {
     summary: 'Create a confirmed production schedule',
     bodyType: CreateProductionScheduleDto,
   })
-  @RequireScopes('schedule:manage')
+  @RequireScopes(PERMISSION_CODES.SCHEDULE.MANAGE)
   create(
     @Body() dto: CreateProductionScheduleDto,
   ): Promise<ProductionScheduleEntity> {
