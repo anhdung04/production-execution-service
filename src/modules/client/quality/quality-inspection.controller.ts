@@ -15,6 +15,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   CompleteQualityInspectionDto,
@@ -38,7 +39,7 @@ export class QualityInspectionController {
   @DefGet('batches/:batchId/inspections', {
     summary: 'List inspections for batch',
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   listByBatch(
     @Param('batchId') batchId: string,
   ): Promise<QualityInspectionEntity[]> {
@@ -49,7 +50,7 @@ export class QualityInspectionController {
     summary: 'Start QC inspection for COMPLETED batch',
     bodyType: StartQualityInspectionDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   startInspection(
     @Param('batchId') batchId: string,
     @Body() dto: StartQualityInspectionDto,
@@ -58,7 +59,7 @@ export class QualityInspectionController {
   }
 
   @DefGet('inspections/:id', { summary: 'Get inspection detail' })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   getInspection(
     @Param('id') id: string,
   ): Promise<QualityInspectionEntity> {
@@ -69,7 +70,7 @@ export class QualityInspectionController {
     summary: 'Complete inspection and derive batch QC result',
     bodyType: CompleteQualityInspectionDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   completeInspection(
     @Param('id') id: string,
     @Body() dto: CompleteQualityInspectionDto,
@@ -81,7 +82,7 @@ export class QualityInspectionController {
     summary: 'Release finished good lot after QC pass',
     bodyType: ReleaseFinishedGoodDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   releaseFinishedGood(
     @Param('batchId') batchId: string,
     @Body() dto: ReleaseFinishedGoodDto,
@@ -93,7 +94,7 @@ export class QualityInspectionController {
     summary: 'Create non-conformance record',
     bodyType: CreateNonConformanceDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   createNonConformance(
     @Body() dto: CreateNonConformanceDto,
   ): Promise<NonConformanceEntity> {
@@ -104,7 +105,7 @@ export class QualityInspectionController {
     summary: 'Request supervisor approval for DEVIATION disposition',
     bodyType: RequestDeviationApprovalDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   requestDeviationApproval(
     @Param('id') id: string,
     @Body() dto: RequestDeviationApprovalDto,
@@ -119,7 +120,7 @@ export class QualityInspectionController {
     summary: 'Approve SCRAP / REWORK / DEVIATION disposition',
     bodyType: DispositionNonConformanceDto,
   })
-  @RequireScopes('quality:approve')
+  @RequireScopes(PERMISSION_CODES.QUALITY.APPROVE)
   dispositionNonConformance(
     @Param('id') id: string,
     @Body() dto: DispositionNonConformanceDto,
@@ -131,7 +132,7 @@ export class QualityInspectionController {
     summary: 'Release active quality hold after QC pass',
     bodyType: ReleaseQualityHoldDto,
   })
-  @RequireScopes('quality:manage')
+  @RequireScopes(PERMISSION_CODES.QUALITY.MANAGE)
   releaseHold(
     @Param('id') id: string,
     @Body() dto: ReleaseQualityHoldDto,

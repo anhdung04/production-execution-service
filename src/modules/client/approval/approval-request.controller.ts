@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { ApprovalRequestService } from './approval-request.service';
 import { DecideApprovalDto, ListApprovalsQueryDto } from './dto/approval.dto';
@@ -23,13 +24,13 @@ export class ApprovalRequestController {
   ) {}
 
   @DefGet('', { summary: 'List approval requests' })
-  @RequireScopes('approval:read')
+  @RequireScopes(PERMISSION_CODES.APPROVAL.VIEW)
   async list(@Query() query: ListApprovalsQueryDto) {
     return this.approvalRequestService.list(query);
   }
 
   @DefGet(':id', { summary: 'Get approval request detail' })
-  @RequireScopes('approval:read')
+  @RequireScopes(PERMISSION_CODES.APPROVAL.VIEW)
   getById(@Param('id') id: string): Promise<ApprovalRequestEntity> {
     return this.approvalRequestService.getById(id);
   }
@@ -38,7 +39,7 @@ export class ApprovalRequestController {
     summary: 'Approve pending request',
     bodyType: DecideApprovalDto,
   })
-  @RequireScopes('approval:decide')
+  @RequireScopes(PERMISSION_CODES.APPROVAL.DECIDE)
   approve(
     @Param('id') id: string,
     @Body() dto: DecideApprovalDto,
@@ -50,7 +51,7 @@ export class ApprovalRequestController {
     summary: 'Reject pending request',
     bodyType: DecideApprovalDto,
   })
-  @RequireScopes('approval:decide')
+  @RequireScopes(PERMISSION_CODES.APPROVAL.DECIDE)
   reject(
     @Param('id') id: string,
     @Body() dto: DecideApprovalDto,
@@ -59,7 +60,7 @@ export class ApprovalRequestController {
   }
 
   @DefPost(':id/cancel', { summary: 'Cancel pending request' })
-  @RequireScopes('approval:decide')
+  @RequireScopes(PERMISSION_CODES.APPROVAL.DECIDE)
   cancel(@Param('id') id: string): Promise<ApprovalRequestEntity> {
     return this.approvalRequestService.cancel(id);
   }

@@ -5,6 +5,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   MockScadaReceiveOrderDto,
@@ -15,7 +16,7 @@ import { MockScadaService } from './mock-scada.service';
 
 @DefController('mock-scada')
 @UseGuards(ClientAuthGuard, ScopesGuard)
-@RequireScopes('mock-scada:manage')
+@RequireScopes(PERMISSION_CODES.MOCK_SCADA.MANAGE)
 @ApiBearerAuth('bearer')
 export class MockScadaController {
   constructor(private readonly mockScadaService: MockScadaService) {}

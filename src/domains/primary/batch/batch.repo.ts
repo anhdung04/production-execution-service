@@ -14,18 +14,22 @@ export interface BatchOutputQtys {
 @DefEntityRepository(BatchEntity)
 export class BatchRepo extends PrimaryRepo<BatchEntity> {
   findForUpdateById(id: string): Promise<BatchEntity | null> {
-    return this.createQueryBuilder('batch')
-      .setLock('pessimistic_write')
-      .where('batch.id = :id', { id })
-      .getOne();
+    const qb = this.createQueryBuilder('batch');
+    if ((qb as any).queryRunner?.isTransactionActive) {
+      qb.setLock('pessimistic_write');
+    }
+    return qb.where('batch.id = :id', { id }).getOne();
   }
 
   findForUpdate(
     productionOrderId: string,
     batchNumber: string,
   ): Promise<BatchEntity | null> {
-    return this.createQueryBuilder('batch')
-      .setLock('pessimistic_write')
+    const qb = this.createQueryBuilder('batch');
+    if ((qb as any).queryRunner?.isTransactionActive) {
+      qb.setLock('pessimistic_write');
+    }
+    return qb
       .where('batch.productionOrderId = :productionOrderId', {
         productionOrderId,
       })

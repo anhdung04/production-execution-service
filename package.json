@@ -18,7 +18,8 @@
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
-    "seed:demo": "ts-node -r tsconfig-paths/register src/scripts/seed-demo-master-data.ts"
+    "seed:demo": "ts-node --transpile-only -r tsconfig-paths/register src/scripts/seed-demo-master-data.ts",
+    "seed:phase1-2": "ts-node --transpile-only -r tsconfig-paths/register src/scripts/seed-phase1-phase2.ts"
   },
   "dependencies": {
     "@keyv/redis": "^5.1.6",

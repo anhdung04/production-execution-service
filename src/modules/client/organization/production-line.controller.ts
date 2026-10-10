@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   CreateProductionLineDto,
@@ -29,13 +30,13 @@ export class ProductionLineController {
     summary: 'Create production line',
     bodyType: CreateProductionLineDto,
   })
-  @RequireScopes('organization:manage')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.MANAGE)
   create(@Body() dto: CreateProductionLineDto): Promise<ProductionLineEntity> {
     return this.productionLineService.create(dto);
   }
 
   @DefGet('', { summary: 'List production lines' })
-  @RequireScopes('organization:read')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.VIEW)
   findAll(
     @Query() query: ListProductionLinesQueryDto,
   ): Promise<ProductionLineEntity[]> {

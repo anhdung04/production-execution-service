@@ -7,12 +7,24 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
+import { PermissionCode, PERMISSION_CODES } from '~/common/enums/permission.config';
 import { ClientPrincipal } from './auth.types';
+
+export { PermissionCode, PERMISSION_CODES };
 
 const REQUIRED_SCOPES = 'required_scopes';
 
-export const RequireScopes = (...scopes: string[]) =>
+/**
+ * Decorator khai báo scopes / permissions bắt buộc để truy cập endpoint
+ */
+export const RequireScopes = (...scopes: (PermissionCode | string)[]) =>
   SetMetadata(REQUIRED_SCOPES, scopes);
+
+/**
+ * Alias tương thích chuẩn ape_wms_api
+ */
+export const RequirePermissions = (...permissions: (PermissionCode | string)[]) =>
+  SetMetadata(REQUIRED_SCOPES, permissions);
 
 @Injectable()
 export class ScopesGuard implements CanActivate {

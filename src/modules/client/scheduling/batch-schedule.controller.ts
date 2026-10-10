@@ -6,6 +6,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { ScheduleBatchDto } from './dto';
 import { SchedulingService } from './scheduling.service';
@@ -20,7 +21,7 @@ export class BatchScheduleController {
     summary: 'Create or reschedule a batch',
     bodyType: ScheduleBatchDto,
   })
-  @RequireScopes('schedule:manage')
+  @RequireScopes(PERMISSION_CODES.SCHEDULE.MANAGE)
   assign(
     @Param('id') id: string,
     @Body() dto: ScheduleBatchDto,

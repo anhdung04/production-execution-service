@@ -6,6 +6,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { ProductionLineScheduleQueryDto } from './dto';
 import { SchedulingService } from './scheduling.service';
@@ -17,7 +18,7 @@ export class ProductionLineScheduleController {
   constructor(private readonly schedulingService: SchedulingService) {}
 
   @DefGet(':id/schedule', { summary: 'Get a production line schedule' })
-  @RequireScopes('schedule:read')
+  @RequireScopes(PERMISSION_CODES.SCHEDULE.VIEW)
   findSchedule(
     @Param('id') id: string,
     @Query() query: ProductionLineScheduleQueryDto,

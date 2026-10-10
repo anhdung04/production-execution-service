@@ -13,13 +13,13 @@ export interface OutboxListFilter {
 
 @DefEntityRepository(OutboxMessageEntity)
 export class OutboxMessageRepo extends PrimaryRepo<OutboxMessageEntity> {
-  claimAvailable(
+  async claimAvailable(
     limit: number,
     maxAttempts: number,
     leaseMs: number,
     lockToken: string,
   ): Promise<OutboxMessageEntity[]> {
-    return this.query(
+    const raw = await this.query(
       `
         WITH candidates AS (
           SELECT "id"
@@ -48,7 +48,7 @@ export class OutboxMessageRepo extends PrimaryRepo<OutboxMessageEntity> {
           "lockToken" = $7,
           "nextAttemptAt" = NULL,
           "updatedDate" = NOW(),
-          "version" = message."version" + 1
+          "lockVersion" = message."lockVersion" + 1
         FROM candidates
         WHERE message."id" = candidates."id"
         RETURNING message.*
@@ -63,6 +63,15 @@ export class OutboxMessageRepo extends PrimaryRepo<OutboxMessageEntity> {
         lockToken,
       ],
     );
+
+    const rows =
+      Array.isArray(raw) && raw.length === 2 && Array.isArray(raw[0])
+        ? raw[0]
+        : Array.isArray(raw)
+          ? raw
+          : [];
+
+    return rows as OutboxMessageEntity[];
   }
 
   async deadLetterExpiredLeases(

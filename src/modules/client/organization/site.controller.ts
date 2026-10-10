@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { CreateSiteDto, ListSitesQueryDto } from './dto';
 import { SiteService } from './site.service';
@@ -21,13 +22,13 @@ export class SiteController {
   constructor(private readonly siteService: SiteService) {}
 
   @DefPost('', { summary: 'Create site', bodyType: CreateSiteDto })
-  @RequireScopes('organization:manage')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.MANAGE)
   create(@Body() dto: CreateSiteDto): Promise<SiteEntity> {
     return this.siteService.create(dto);
   }
 
   @DefGet('', { summary: 'List sites' })
-  @RequireScopes('organization:read')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.VIEW)
   findAll(@Query() query: ListSitesQueryDto): Promise<SiteEntity[]> {
     return this.siteService.findAll(query);
   }

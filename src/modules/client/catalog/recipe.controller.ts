@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { CloneRecipeDto, ReplaceRecipeRoutingDto } from './recipe.dto';
 import { RecipeService } from './recipe.service';
@@ -21,13 +22,13 @@ export class RecipeController {
   constructor(private readonly recipeService: RecipeService) {}
 
   @DefGet('', { summary: 'List recipes' })
-  @RequireScopes('recipe:read')
+  @RequireScopes(PERMISSION_CODES.RECIPE.VIEW)
   findAll() {
     return this.recipeService.findAll();
   }
 
   @DefGet(':id', { summary: 'Get recipe detail (with lines and item codes)' })
-  @RequireScopes('recipe:read')
+  @RequireScopes(PERMISSION_CODES.RECIPE.VIEW)
   findById(@Param('id') id: string) {
     return this.recipeService.findById(id);
   }
@@ -36,7 +37,7 @@ export class RecipeController {
     summary: 'Replace complete DRAFT recipe routing',
     bodyType: ReplaceRecipeRoutingDto,
   })
-  @RequireScopes('recipe:manage')
+  @RequireScopes(PERMISSION_CODES.RECIPE.MANAGE)
   replaceRouting(
     @Param('id') id: string,
     @Body() dto: ReplaceRecipeRoutingDto,
@@ -45,19 +46,19 @@ export class RecipeController {
   }
 
   @DefPost(':id/approve', { summary: 'Approve a DRAFT recipe' })
-  @RequireScopes('recipe:approve')
+  @RequireScopes(PERMISSION_CODES.RECIPE.APPROVE)
   approve(@Param('id') id: string) {
     return this.recipeService.approve(id);
   }
 
   @DefPost(':id/activate', { summary: 'Activate an APPROVED recipe' })
-  @RequireScopes('recipe:manage')
+  @RequireScopes(PERMISSION_CODES.RECIPE.MANAGE)
   activate(@Param('id') id: string) {
     return this.recipeService.activate(id);
   }
 
   @DefPost(':id/obsolete', { summary: 'Obsolete an ACTIVE recipe' })
-  @RequireScopes('recipe:manage')
+  @RequireScopes(PERMISSION_CODES.RECIPE.MANAGE)
   obsolete(@Param('id') id: string) {
     return this.recipeService.obsolete(id);
   }
@@ -66,7 +67,7 @@ export class RecipeController {
     summary: 'Clone recipe as a new DRAFT version',
     bodyType: CloneRecipeDto,
   })
-  @RequireScopes('recipe:manage')
+  @RequireScopes(PERMISSION_CODES.RECIPE.MANAGE)
   clone(@Param('id') id: string, @Body() dto: CloneRecipeDto) {
     return this.recipeService.clone(id, dto);
   }
