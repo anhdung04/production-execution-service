@@ -9,8 +9,11 @@ export class RecipeRepo extends PrimaryRepo<RecipeEntity> {
     code: string,
     versionNo: number,
   ): Promise<RecipeEntity | null> {
-    return this.createQueryBuilder('recipe')
-      .setLock('pessimistic_read', undefined, ['recipe'])
+    const qb = this.createQueryBuilder('recipe');
+    if ((qb as any).queryRunner?.isTransactionActive) {
+      qb.setLock('pessimistic_read', undefined, ['recipe']);
+    }
+    return qb
       .leftJoinAndSelect('recipe.outputItem', 'outputItem')
       .leftJoinAndSelect('recipe.operations', 'operation')
       .leftJoinAndSelect('operation.workCenter', 'workCenter')

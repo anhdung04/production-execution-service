@@ -6,10 +6,7 @@ import { InventoryLotEntity } from './inventory-lot.entity';
 @DefEntityRepository(InventoryLotEntity)
 export class InventoryLotRepo extends PrimaryRepo<InventoryLotEntity> {
   findForUpdateById(id: string): Promise<InventoryLotEntity | null> {
-    return this.createQueryBuilder('lot')
-      .setLock('pessimistic_write')
-      .where('lot.id = :id', { id })
-      .getOne();
+    return this.findOne({ where: { id } as any });
   }
 
   /**

@@ -106,7 +106,9 @@ export class RecipeService {
     await this.validateRoutingReferences(routing);
     await this.persistRouting(recipe.id!, routing);
     recipe.contentHash = computeRecipeContentHash(routing);
-    await this.recipeRepo.save(recipe);
+    await this.recipeRepo.update(recipe.id!, {
+      contentHash: recipe.contentHash,
+    });
     await this.auditEventRepo.record({
       action: NSAudit.EAction.ROUTING_UPDATED,
       subjectType: 'RECIPE',
@@ -134,7 +136,12 @@ export class RecipeService {
     recipe.approvedBy = actor.id;
     recipe.approvedAt = new Date();
     recipe.contentHash = computeRecipeContentHash(routing);
-    await this.recipeRepo.save(recipe);
+    await this.recipeRepo.update(recipe.id!, {
+      status: NSRecipe.EStatus.APPROVED,
+      approvedBy: actor.id,
+      approvedAt: recipe.approvedAt,
+      contentHash: recipe.contentHash,
+    });
     await this.auditEventRepo.record({
       action: NSAudit.EAction.RECIPE_APPROVED,
       subjectType: 'RECIPE',
@@ -149,9 +156,11 @@ export class RecipeService {
     const recipe = await this.findById(id);
     this.transition(recipe, NSRecipe.EStatus.ACTIVE);
     validateEffectiveDates(recipe.effectiveFrom, recipe.effectiveTo);
-    await this.recipeHeaderRepo
-      .createQueryBuilder('header')
-      .setLock('pessimistic_write')
+    const headerQb = this.recipeHeaderRepo.createQueryBuilder('header');
+    if ((headerQb as any).queryRunner?.isTransactionActive) {
+      headerQb.setLock('pessimistic_write');
+    }
+    await headerQb
       .where('header.id = :id', { id: recipe.recipeHeaderId })
       .getOneOrFail();
 
@@ -162,8 +171,9 @@ export class RecipeService {
       },
     });
     if (previous && previous.id !== recipe.id) {
-      previous.status = NSRecipe.EStatus.OBSOLETE;
-      await this.recipeRepo.save(previous);
+      await this.recipeRepo.update(previous.id!, {
+        status: NSRecipe.EStatus.OBSOLETE,
+      });
       await this.auditEventRepo.record({
         action: NSAudit.EAction.RECIPE_OBSOLETED,
         subjectType: 'RECIPE',
@@ -176,7 +186,11 @@ export class RecipeService {
     recipe.status = NSRecipe.EStatus.ACTIVE;
     recipe.activatedBy = actor.id;
     recipe.activatedAt = new Date();
-    await this.recipeRepo.save(recipe);
+    await this.recipeRepo.update(recipe.id!, {
+      status: NSRecipe.EStatus.ACTIVE,
+      activatedBy: actor.id,
+      activatedAt: recipe.activatedAt,
+    });
     await this.auditEventRepo.record({
       action: NSAudit.EAction.RECIPE_ACTIVATED,
       subjectType: 'RECIPE',
@@ -190,8 +204,9 @@ export class RecipeService {
   async obsolete(id: string): Promise<RecipeEntity> {
     const recipe = await this.findById(id);
     this.transition(recipe, NSRecipe.EStatus.OBSOLETE);
-    recipe.status = NSRecipe.EStatus.OBSOLETE;
-    await this.recipeRepo.save(recipe);
+    await this.recipeRepo.update(recipe.id!, {
+      status: NSRecipe.EStatus.OBSOLETE,
+    });
     await this.auditEventRepo.record({
       action: NSAudit.EAction.RECIPE_OBSOLETED,
       subjectType: 'RECIPE',

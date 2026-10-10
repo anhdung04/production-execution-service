@@ -16,8 +16,11 @@ export class OrderMaterialRepo extends PrimaryRepo<OrderMaterialEntity> {
   findForUpdateByOrder(
     productionOrderId: string,
   ): Promise<OrderMaterialEntity[]> {
-    return this.createQueryBuilder('material')
-      .setLock('pessimistic_write')
+    const qb = this.createQueryBuilder('material');
+    if ((qb as any).queryRunner?.isTransactionActive) {
+      qb.setLock('pessimistic_write');
+    }
+    return qb
       .where('material.productionOrderId = :productionOrderId', {
         productionOrderId,
       })
@@ -37,18 +40,22 @@ export class OrderMaterialRepo extends PrimaryRepo<OrderMaterialEntity> {
   }
 
   findForUpdateById(id: string): Promise<OrderMaterialEntity | null> {
-    return this.createQueryBuilder('material')
-      .setLock('pessimistic_write')
-      .where('material.id = :id', { id })
-      .getOne();
+    const qb = this.createQueryBuilder('material');
+    if ((qb as any).queryRunner?.isTransactionActive) {
+      qb.setLock('pessimistic_write');
+    }
+    return qb.where('material.id = :id', { id }).getOne();
   }
 
   findForUpdateByIds(ids: string[]): Promise<OrderMaterialEntity[]> {
     if (ids.length === 0) {
       return Promise.resolve([]);
     }
-    return this.createQueryBuilder('material')
-      .setLock('pessimistic_write')
+    const qb = this.createQueryBuilder('material');
+    if ((qb as any).queryRunner?.isTransactionActive) {
+      qb.setLock('pessimistic_write');
+    }
+    return qb
       .where('material.id IN (:...ids)', { ids })
       .orderBy('material.id', 'ASC')
       .getMany();

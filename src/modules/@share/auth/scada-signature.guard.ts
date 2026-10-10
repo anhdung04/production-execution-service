@@ -31,7 +31,7 @@ export class ScadaSignatureGuard implements CanActivate {
       request.header(KEY_HEADER.SCADA_SIGNATURE) ?? ''
     ).replace(/^sha256=/, '');
 
-    this.assertFreshTimestamp(timestamp, SCADA_WEBHOOK_MAX_SKEW_MS);
+    this.assertFreshTimestamp(timestamp, Number(SCADA_WEBHOOK_MAX_SKEW_MS));
     if (!request.rawBody) {
       throw new ServiceUnavailableException(
         'Raw request body is unavailable for SCADA signature verification',

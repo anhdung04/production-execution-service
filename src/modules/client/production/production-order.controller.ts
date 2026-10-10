@@ -2,6 +2,7 @@ import { Body, Param, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import {
   DefController,
+  DefGet,
   DefPatch,
   DefPost,
 } from 'ape-nestjs-typeorm3-kit';
@@ -27,6 +28,18 @@ export class ProductionOrderController {
   constructor(
     private readonly productionOrderService: ProductionOrderService,
   ) {}
+
+  @DefGet('', { summary: 'List production orders' })
+  @RequireScopes(PERMISSION_CODES.PRODUCTION.VIEW)
+  findAll(): Promise<ProductionOrderEntity[]> {
+    return this.productionOrderService.findAll();
+  }
+
+  @DefGet(':id', { summary: 'Get production order detail with snapshots' })
+  @RequireScopes(PERMISSION_CODES.PRODUCTION.VIEW)
+  findById(@Param('id') id: string) {
+    return this.productionOrderService.findById(id);
+  }
 
   @DefPost('', {
     summary: 'Create production order (DRAFT + materials + batches)',

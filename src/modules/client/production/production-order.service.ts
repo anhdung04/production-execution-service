@@ -57,6 +57,49 @@ export class ProductionOrderService {
     private readonly productionScheduleRepo: ProductionScheduleRepo,
   ) {}
 
+  async findAll(): Promise<ProductionOrderEntity[]> {
+    return this.productionOrderRepo.find({
+      order: { createdDate: 'DESC' },
+      relations: ['item'],
+    });
+  }
+
+  async findById(id: string) {
+    const order = await this.productionOrderRepo.findOne({
+      where: { id },
+      relations: ['item'],
+    });
+    if (!order) {
+      throw new BusinessException(`Production order "${id}" not found`);
+    }
+    const operations = await this.productionOrderOperationRepo.find({
+      where: { productionOrderId: id },
+      order: { sequenceNo: 'ASC' },
+    });
+    const materials = await this.orderMaterialRepo.find({
+      where: { productionOrderId: id },
+      order: { lineNo: 'ASC' },
+    });
+    const resources = await this.productionOrderResourceRepo.find({
+      where: { productionOrderId: id },
+      order: { lineNo: 'ASC' },
+    });
+    const batches = await this.batchRepo.find({
+      where: { productionOrderId: id },
+      order: { batchNumber: 'ASC' },
+    });
+    const schedules = await this.productionScheduleRepo.findByOrder(id);
+
+    return {
+      ...order,
+      operations,
+      materials,
+      resources,
+      batches,
+      schedules,
+    };
+  }
+
   @DefTransaction()
   async create(
     dto: CreateProductionOrderDto,
