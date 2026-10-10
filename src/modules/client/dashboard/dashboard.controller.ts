@@ -5,6 +5,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { DashboardService } from './dashboard.service';
 import { DashboardSummaryResponseDto } from './dto/dashboard-summary.dto';
@@ -27,7 +28,7 @@ export class DashboardController {
     description: 'Dashboard operational summary data',
     type: DashboardSummaryResponseDto,
   })
-  @RequireScopes('production:read')
+  @RequireScopes(PERMISSION_CODES.PRODUCTION.VIEW)
   async getSummary(): Promise<DashboardSummaryResponseDto> {
     return this.dashboardService.getSummary();
   }

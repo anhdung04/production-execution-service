@@ -8,10 +8,11 @@ export class ProductionScheduleRepo extends PrimaryRepo<ProductionScheduleEntity
   findForUpdateByBatchId(
     batchId: string,
   ): Promise<ProductionScheduleEntity | null> {
-    return this.createQueryBuilder('schedule')
-      .setLock('pessimistic_write')
-      .where('schedule.batchId = :batchId', { batchId })
-      .getOne();
+    const qb = this.createQueryBuilder('schedule');
+    if ((qb as any).queryRunner?.isTransactionActive) {
+      qb.setLock('pessimistic_write');
+    }
+    return qb.where('schedule.batchId = :batchId', { batchId }).getOne();
   }
 
   findOverlapping(

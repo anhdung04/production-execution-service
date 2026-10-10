@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { CreateShiftDto, ListShiftsQueryDto } from './dto';
 import { ShiftService } from './shift.service';
@@ -21,13 +22,13 @@ export class ShiftController {
   constructor(private readonly shiftService: ShiftService) {}
 
   @DefPost('', { summary: 'Create shift', bodyType: CreateShiftDto })
-  @RequireScopes('organization:manage')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.MANAGE)
   create(@Body() dto: CreateShiftDto): Promise<ShiftEntity> {
     return this.shiftService.create(dto);
   }
 
   @DefGet('', { summary: 'List shifts' })
-  @RequireScopes('organization:read')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.VIEW)
   findAll(@Query() query: ListShiftsQueryDto): Promise<ShiftEntity[]> {
     return this.shiftService.findAll(query);
   }

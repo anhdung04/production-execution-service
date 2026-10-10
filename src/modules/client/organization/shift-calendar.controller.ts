@@ -10,6 +10,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   ListShiftCalendarsQueryDto,
@@ -30,7 +31,7 @@ export class ShiftCalendarController {
     summary: 'Create or replace a shift calendar date',
     bodyType: UpsertShiftCalendarDto,
   })
-  @RequireScopes('organization:manage')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.MANAGE)
   upsert(
     @Param() params: ShiftCalendarParamDto,
     @Body() dto: UpsertShiftCalendarDto,
@@ -39,7 +40,7 @@ export class ShiftCalendarController {
   }
 
   @DefGet('', { summary: 'List shift calendars' })
-  @RequireScopes('organization:read')
+  @RequireScopes(PERMISSION_CODES.ORGANIZATION.VIEW)
   findAll(
     @Query() query: ListShiftCalendarsQueryDto,
   ): Promise<ShiftCalendarEntity[]> {

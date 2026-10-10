@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
-import { mergePrincipalScopes } from '~/common/constants/rbac';
+import { mergePrincipalScopes } from '~/common/constants/roles';
 import { setAuthenticatedActor, setClientPrincipal } from './auth-context';
 import { ClientPrincipal } from './auth.types';
 
@@ -32,12 +32,18 @@ export class ClientAuthGuard implements CanActivate {
         throw new UnauthorizedException('JWT subject is required');
       }
 
+      const explicitScopes = this.normalizeScopes(claims);
+      const scopes =
+        explicitScopes.length > 0
+          ? explicitScopes
+          : mergePrincipalScopes(
+              [],
+              typeof claims.role === 'string' ? claims.role : undefined,
+            );
+
       const principal: ClientPrincipal = {
         sub: claims.sub,
-        scopes: mergePrincipalScopes(
-          this.normalizeScopes(claims),
-          typeof claims.role === 'string' ? claims.role : undefined,
-        ),
+        scopes,
         email: typeof claims.email === 'string' ? claims.email : undefined,
         role: typeof claims.role === 'string' ? claims.role : undefined,
       };

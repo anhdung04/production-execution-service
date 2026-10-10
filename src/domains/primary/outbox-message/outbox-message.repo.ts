@@ -64,13 +64,14 @@ export class OutboxMessageRepo extends PrimaryRepo<OutboxMessageEntity> {
       ],
     );
 
-    if (Array.isArray(raw) && Array.isArray(raw[0])) {
-      return raw[0] as OutboxMessageEntity[];
-    }
-    if (Array.isArray(raw)) {
-      return raw as OutboxMessageEntity[];
-    }
-    return [];
+    const rows =
+      Array.isArray(raw) && raw.length === 2 && Array.isArray(raw[0])
+        ? raw[0]
+        : Array.isArray(raw)
+          ? raw
+          : [];
+
+    return rows as OutboxMessageEntity[];
   }
 
   async deadLetterExpiredLeases(

@@ -5,6 +5,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import {
   BatchLotsResponseDto,
@@ -22,7 +23,7 @@ export class TraceabilityController {
   @DefGet('lots/:lotNumber/backward', {
     summary: 'Backward lot trace — finished lot → input lots',
   })
-  @RequireScopes('traceability:read')
+  @RequireScopes(PERMISSION_CODES.TRACEABILITY.VIEW)
   traceBackward(
     @Param('lotNumber') lotNumber: string,
   ): Promise<TraceBackwardResponseDto> {
@@ -32,7 +33,7 @@ export class TraceabilityController {
   @DefGet('lots/:lotNumber/forward', {
     summary: 'Forward lot trace — input lot → finished goods',
   })
-  @RequireScopes('traceability:read')
+  @RequireScopes(PERMISSION_CODES.TRACEABILITY.VIEW)
   traceForward(
     @Param('lotNumber') lotNumber: string,
   ): Promise<TraceForwardResponseDto> {
@@ -42,7 +43,7 @@ export class TraceabilityController {
   @DefGet('batches/:batchId/lots', {
     summary: 'List input and finished-good lots for a batch',
   })
-  @RequireScopes('traceability:read')
+  @RequireScopes(PERMISSION_CODES.TRACEABILITY.VIEW)
   getBatchLots(
     @Param('batchId') batchId: string,
   ): Promise<BatchLotsResponseDto> {

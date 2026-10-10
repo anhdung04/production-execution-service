@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
-import { isKnownRole } from '~/common/constants/rbac';
+import { isKnownRole } from '~/common/constants/roles';
 import { ClientPrincipal } from './auth.types';
 
 const REQUIRED_ROLES = 'required_roles';

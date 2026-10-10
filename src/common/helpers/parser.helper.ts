@@ -1,6 +1,15 @@
-const stringToBoolean = (value: string | boolean | undefined | null): boolean => {
-    if (value === true || value === 'true' || value === '1') return true;
-    if (value === false || value === 'false' || value === '0' || value == null) return false;
+const stringToBoolean = (value?: string | boolean | null): boolean => {
+    if (value === undefined || value === null || value === '') {
+        return false;
+    }
+    if (typeof value === 'boolean') {
+        return value;
+    }
+    if (typeof value === 'string') {
+        const trimmed = value.trim().toLowerCase();
+        if (trimmed === 'true' || trimmed === '1') return true;
+        if (trimmed === 'false' || trimmed === '0') return false;
+    }
     try {
         const result = JSON.parse(String(value));
         return Boolean(result);
@@ -8,6 +17,8 @@ const stringToBoolean = (value: string | boolean | undefined | null): boolean =>
         return false;
     }
 };
+
 export const parserHelper = {
     stringToBoolean,
 };
+

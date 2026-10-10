@@ -5,6 +5,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { AuditQueryService } from './audit-query.service';
 import { ListAuditEventsQueryDto } from './dto/audit.dto';
@@ -16,7 +17,7 @@ export class AuditQueryController {
   constructor(private readonly auditQueryService: AuditQueryService) {}
 
   @DefGet('', { summary: 'Search audit events' })
-  @RequireScopes('audit:read')
+  @RequireScopes(PERMISSION_CODES.AUDIT.VIEW)
   list(@Query() query: ListAuditEventsQueryDto) {
     return this.auditQueryService.list(query);
   }

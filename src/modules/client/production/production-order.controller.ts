@@ -2,6 +2,7 @@ import { Body, Param, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import {
   DefController,
+  DefGet,
   DefPatch,
   DefPost,
 } from 'ape-nestjs-typeorm3-kit';
@@ -10,6 +11,7 @@ import {
   ClientAuthGuard,
   RequireScopes,
   ScopesGuard,
+  PERMISSION_CODES,
 } from '~/modules/@share/auth';
 import { AssignProductionOrderDto } from './dto/assign-production-order.dto';
 import {
@@ -27,11 +29,23 @@ export class ProductionOrderController {
     private readonly productionOrderService: ProductionOrderService,
   ) {}
 
+  @DefGet('', { summary: 'List production orders' })
+  @RequireScopes(PERMISSION_CODES.PRODUCTION.VIEW)
+  findAll(): Promise<ProductionOrderEntity[]> {
+    return this.productionOrderService.findAll();
+  }
+
+  @DefGet(':id', { summary: 'Get production order detail with snapshots' })
+  @RequireScopes(PERMISSION_CODES.PRODUCTION.VIEW)
+  findById(@Param('id') id: string) {
+    return this.productionOrderService.findById(id);
+  }
+
   @DefPost('', {
     summary: 'Create production order (DRAFT + materials + batches)',
     bodyType: CreateProductionOrderDto,
   })
-  @RequireScopes('production:manage')
+  @RequireScopes(PERMISSION_CODES.PRODUCTION.MANAGE)
   async create(
     @Body() dto: CreateProductionOrderDto,
   ): Promise<CreateProductionOrderResponseDto> {
@@ -42,7 +56,7 @@ export class ProductionOrderController {
     summary: 'Assign organization hierarchy to a DRAFT production order',
     bodyType: AssignProductionOrderDto,
   })
-  @RequireScopes('production:manage')
+  @RequireScopes(PERMISSION_CODES.PRODUCTION.MANAGE)
   assignOrganization(
     @Param('id') id: string,
     @Body() dto: AssignProductionOrderDto,
@@ -53,7 +67,7 @@ export class ProductionOrderController {
   @DefPost(':id/release', {
     summary: 'Release production order (DRAFT → RELEASED + outbox event)',
   })
-  @RequireScopes('production:manage')
+  @RequireScopes(PERMISSION_CODES.PRODUCTION.MANAGE)
   async release(
     @Param('id') id: string,
   ): Promise<ReleaseProductionOrderResponseDto> {

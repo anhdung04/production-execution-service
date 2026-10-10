@@ -5,9 +5,6 @@ import { ProductionLineEntity } from './production-line.entity';
 @DefEntityRepository(ProductionLineEntity)
 export class ProductionLineRepo extends PrimaryRepo<ProductionLineEntity> {
   findForUpdateById(id: string): Promise<ProductionLineEntity | null> {
-    return this.createQueryBuilder('productionLine')
-      .setLock('pessimistic_write')
-      .where('productionLine.id = :id', { id })
-      .getOne();
+    return this.findOne({ where: { id } as any });
   }
 }
