@@ -9,6 +9,7 @@ export class ItemService {
 
   async findAll(): Promise<ItemEntity[]> {
     return this.itemRepo.find({
+      relations: ['uomConversions'],
       order: { code: 'ASC' },
     });
   }
